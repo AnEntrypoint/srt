@@ -134,61 +134,60 @@
       <h2><span class="num">02</span> Architecture</h2>
       <p>Xephyr draws on the host X server and serves a private display. Inside the bubblewrap sandbox, XFCE and Chrome share a private D-Bus and talk to Xephyr over the nested X socket. Network traffic goes through the srt proxy; Chrome gets a credential-injecting bridge; GPU access comes from the host render node.</p>
       <div class="diagram">
-        <svg viewBox="0 0 980 400" role="img" aria-label="Diagram: host Xorg feeds Xephyr; Xephyr feeds a bubblewrap sandbox containing XFCE, Chrome, and a private D-Bus; the sandbox reaches the srt proxy and internet; /dev/dri and shared paths are bound into the sandbox.">
+        <svg viewBox="0 0 980 400" role="img" aria-label="Diagram: host Xorg feeds Xephyr; Xephyr feeds a bubblewrap sandbox containing XFCE, Chrome, a private D-Bus and a local proxy forwarder; the forwarder reaches the srt proxy and internet; /dev/dri and shared host paths are bound into the sandbox.">
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" class="svg-ink"></path>
             </marker>
           </defs>
 
-          <rect x="24" y="52" width="150" height="66" rx="12" class="svg-box"></rect>
-          <text x="99" y="78" text-anchor="middle" class="svg-ink">Host Xorg</text>
-          <text x="99" y="98" text-anchor="middle" class="svg-small">DISPLAY=:0.0</text>
+          <rect x="24" y="46" width="140" height="64" rx="12" class="svg-box"></rect>
+          <text x="94" y="72" text-anchor="middle" class="svg-ink">Host Xorg</text>
+          <text x="94" y="92" text-anchor="middle" class="svg-small">DISPLAY=:0.0</text>
 
-          <rect x="216" y="42" width="188" height="86" rx="12" class="svg-box"></rect>
-          <text x="310" y="70" text-anchor="middle" class="svg-ink">Xephyr :N</text>
-          <text x="310" y="90" text-anchor="middle" class="svg-small">one host window</text>
-          <text x="310" y="107" text-anchor="middle" class="svg-small">own MIT-MAGIC-COOKIE</text>
-          <line x1="176" y1="85" x2="212" y2="85" class="svg-line" marker-end="url(#arrow)"></line>
+          <rect x="196" y="36" width="180" height="84" rx="12" class="svg-box"></rect>
+          <text x="286" y="64" text-anchor="middle" class="svg-ink">Xephyr :N</text>
+          <text x="286" y="84" text-anchor="middle" class="svg-small">one host window</text>
+          <text x="286" y="101" text-anchor="middle" class="svg-small">own MIT-MAGIC-COOKIE</text>
+          <line x1="164" y1="78" x2="192" y2="78" class="svg-line" marker-end="url(#arrow)"></line>
 
-          <rect x="444" y="24" width="330" height="240" rx="16" class="svg-panel"></rect>
-          <text x="460" y="48" class="svg-small">bwrap / srt sandbox</text>
+          <rect x="408" y="20" width="330" height="250" rx="16" class="svg-panel"></rect>
+          <text x="424" y="42" class="svg-small">bwrap / srt sandbox</text>
 
-          <rect x="464" y="62" width="290" height="46" rx="10" class="svg-box"></rect>
-          <text x="609" y="90" text-anchor="middle" class="svg-ink">XFCE session</text>
-          <rect x="464" y="120" width="290" height="46" rx="10" class="svg-box"></rect>
-          <text x="609" y="148" text-anchor="middle" class="svg-ink">Chrome + WebGPU</text>
-          <rect x="464" y="178" width="290" height="46" rx="10" class="svg-box"></rect>
-          <text x="609" y="206" text-anchor="middle" class="svg-ink">private D-Bus</text>
+          <rect x="426" y="54" width="294" height="44" rx="10" class="svg-box"></rect>
+          <text x="573" y="81" text-anchor="middle" class="svg-ink">XFCE session</text>
+          <rect x="426" y="108" width="294" height="44" rx="10" class="svg-box"></rect>
+          <text x="573" y="135" text-anchor="middle" class="svg-ink">Chrome + WebGPU</text>
+          <rect x="426" y="162" width="294" height="44" rx="10" class="svg-box"></rect>
+          <text x="573" y="189" text-anchor="middle" class="svg-ink">private D-Bus</text>
+          <rect x="426" y="216" width="294" height="44" rx="10" class="svg-box"></rect>
+          <text x="540" y="243" text-anchor="middle" class="svg-ink">Chrome proxy forwarder</text>
+          <text x="708" y="243" text-anchor="end" class="svg-small">:3129</text>
 
-          <line x1="404" y1="85" x2="460" y2="85" class="svg-line" marker-end="url(#arrow)"></line>
-          <text x="432" y="76" text-anchor="middle" class="svg-small">X socket</text>
+          <line x1="376" y1="78" x2="404" y2="78" class="svg-line" marker-end="url(#arrow)"></line>
+          <text x="390" y="70" text-anchor="middle" class="svg-small">X socket</text>
 
-          <rect x="820" y="120" width="136" height="66" rx="12" class="svg-box"></rect>
-          <text x="888" y="146" text-anchor="middle" class="svg-ink">Internet</text>
-          <text x="888" y="166" text-anchor="middle" class="svg-small">allowlist / open</text>
+          <rect x="792" y="88" width="160" height="56" rx="12" class="svg-box"></rect>
+          <text x="872" y="112" text-anchor="middle" class="svg-ink">srt proxy</text>
+          <text x="872" y="131" text-anchor="middle" class="svg-small">host :3128 + auth</text>
 
-          <rect x="686" y="196" width="136" height="52" rx="10" class="svg-box"></rect>
-          <text x="754" y="218" text-anchor="middle" class="svg-ink">srt proxy</text>
-          <text x="754" y="236" text-anchor="middle" class="svg-small">:3128 + auth</text>
-          <rect x="686" y="270" width="136" height="52" rx="10" class="svg-box"></rect>
-          <text x="754" y="292" text-anchor="middle" class="svg-ink">forwarder</text>
-          <text x="754" y="310" text-anchor="middle" class="svg-small">:3129 (no auth)</text>
-          <line x1="754" y1="248" x2="754" y2="266" class="svg-line" marker-end="url(#arrow)"></line>
-          <line x1="754" y1="196" x2="800" y2="168" class="svg-line" marker-end="url(#arrow)"></line>
-          <line x1="686" y1="205" x2="674" y2="205" class="svg-line" marker-end="url(#arrow)" transform="translate(0,0)"></line>
-          <text x="672" y="199" text-anchor="end" class="svg-small">3129</text>
+          <rect x="792" y="188" width="160" height="56" rx="12" class="svg-box"></rect>
+          <text x="872" y="212" text-anchor="middle" class="svg-ink">Internet</text>
+          <text x="872" y="231" text-anchor="middle" class="svg-small">allowlist / open</text>
 
-          <rect x="24" y="292" width="382" height="80" rx="12" class="svg-box"></rect>
-          <text x="215" y="318" text-anchor="middle" class="svg-ink">Host paths bound into the session</text>
-          <text x="215" y="338" text-anchor="middle" class="svg-small">/config  /workspace  /data/cache/*  ~/.claude</text>
-          <line x1="406" y1="320" x2="460" y2="240" class="svg-line" marker-end="url(#arrow)"></line>
+          <line x1="724" y1="238" x2="788" y2="130" class="svg-line" marker-end="url(#arrow)"></line>
+          <line x1="872" y1="144" x2="872" y2="184" class="svg-line" marker-end="url(#arrow)"></line>
 
-          <rect x="444" y="292" width="210" height="80" rx="12" class="svg-box"></rect>
-          <text x="549" y="318" text-anchor="middle" class="svg-ink">Host GPU</text>
-          <text x="549" y="338" text-anchor="middle" class="svg-small">/dev/dri/renderD129</text>
-          <line x1="654" y1="332" x2="700" y2="332" class="svg-line" marker-end="url(#arrow)"></line>
-          <text x="712" y="336" class="svg-small">--dev-bind</text>
+          <rect x="24" y="300" width="350" height="72" rx="12" class="svg-box"></rect>
+          <text x="199" y="326" text-anchor="middle" class="svg-ink">Host paths bound into the session</text>
+          <text x="199" y="346" text-anchor="middle" class="svg-small">/config  /workspace  /data/cache/*  ~/.claude</text>
+          <line x1="378" y1="316" x2="424" y2="252" class="svg-line" marker-end="url(#arrow)"></line>
+
+          <rect x="440" y="300" width="200" height="72" rx="12" class="svg-box"></rect>
+          <text x="540" y="326" text-anchor="middle" class="svg-ink">Host GPU</text>
+          <text x="540" y="346" text-anchor="middle" class="svg-small">/dev/dri/renderD129</text>
+          <line x1="540" y1="296" x2="540" y2="274" class="svg-line" marker-end="url(#arrow)"></line>
+          <text x="552" y="290" class="svg-small">--dev-bind</text>
         </svg>
       </div>
     </div>
