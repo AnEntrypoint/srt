@@ -1,0 +1,426 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+source "$ROOT/lib/dev-env.sh"
+
+INSTANCE=${SRT_DESKTOP_INSTANCE:-main}
+SIZE=${SRT_DESKTOP_SIZE:-1440x900}
+ALLOW_DOMAINS=${SRT_DESKTOP_ALLOW_DOMAINS:-}
+DEV_SHARE=${SRT_DESKTOP_DEV_SHARE:-1}
+DEV_HOME=${SRT_DESKTOP_DEV_HOME:-}
+OPEN_NETWORK=${SRT_DESKTOP_OPEN_NETWORK:-1}
+STATE_ROOT=${SRT_DESKTOP_STATE_DIR:-/data/cache/srt-desktop/instances}
+if [ -x /data/cache/srt-runtime/node_modules/.bin/srt ]; then
+  SRT_BIN=${SRT_BIN:-/data/cache/srt-runtime/node_modules/.bin/srt}
+else
+  SRT_BIN=${SRT_BIN:-$ROOT/node_modules/.bin/srt}
+fi
+HOST_DISPLAY=${DISPLAY:-:0.0}
+HOST_XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
+HOST_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+DISPLAY_NUM=${SRT_DESKTOP_DISPLAY:-}
+
+die() { printf 'srt-desktop: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+usage: srt-desktop <command> [options] [-- command args]
+
+commands:
+  start         start Xephyr + sandboxed XFCE session
+  stop          stop the session and its Xephyr
+  status        show whether the instance is running
+  shell         open an xterm inside the sandboxed display
+  run           run a command inside the sandboxed display
+  screenshot    write a PNG of the nested display
+  logs          tail the instance logs
+
+options:
+  --instance NAME       instance name (default: main)
+  --display N           nested display number (default: first free)
+  --size WxH            Xephyr screen size (default: 1440x900)
+  --allow-domains LIST  comma-separated network allowlist
+  --dev-home NAME       use dev1..dev4 container home as HOME
+  --no-dev-share        skip the shared dev caches and path aliases
+  --restricted-network  only allow --allow-domains hosts (no open internet)
+  --                    end options; the rest is the command for run
+EOF
+}
+
+cmd=${1:-start}
+[ $# -gt 0 ] && shift
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --instance) INSTANCE=${2:?--instance needs a name}; shift 2 ;;
+    --display) DISPLAY_NUM=${2:?--display needs a number}; shift 2 ;;
+    --size) SIZE=${2:?--size needs WxH}; shift 2 ;;
+    --allow-domains) ALLOW_DOMAINS=${2:?--allow-domains needs a list}; shift 2 ;;
+    --dev-home) DEV_HOME=${2:?--dev-home needs dev1..dev4}; DEV_SHARE=1; shift 2 ;;
+    --no-dev-share) DEV_SHARE=0; shift ;;
+    --dev-share) DEV_SHARE=1; shift ;;
+    --restricted-network) OPEN_NETWORK=0; shift ;;
+    --open-network) OPEN_NETWORK=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; args+=("$@"); break ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+DISPLAY_NUM=${DISPLAY_NUM#:}
+
+INST="$STATE_ROOT/$INSTANCE"
+STATE="$INST/state.env"
+if [ -n "$DEV_HOME" ]; then
+  case "$DEV_HOME" in
+    dev1|dev2|dev3|dev4) ;;
+    *) die "--dev-home takes dev1, dev2, dev3 or dev4" ;;
+  esac
+  HOMEDIR="/data/sandboxes/$DEV_HOME/home"
+else
+  HOMEDIR="$INST/home"
+fi
+SESSION_HOME="$HOMEDIR"
+XEPHYR_STARTED=""
+NODE_DIR=""
+
+find_node() {
+  local n
+  n=$(command -v node || true)
+  [ -n "$n" ] || die "node is not on PATH"
+  NODE_DIR=$(dirname -- "$n")
+}
+
+is_running() {
+  [ -r "$STATE" ] || return 1
+  local pid
+  pid=$(sed -n 's/^STATE_SESSION_PGID=//p' "$STATE")
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+read_state() {
+  [ -r "$STATE" ] || die "instance '$INSTANCE' has no state; start it first"
+  STATE_INSTANCE=$(sed -n 's/^STATE_INSTANCE=//p' "$STATE")
+  STATE_DISPLAY=$(sed -n 's/^STATE_DISPLAY=//p' "$STATE")
+  STATE_SESSION_PGID=$(sed -n 's/^STATE_SESSION_PGID=//p' "$STATE")
+  STATE_XEPHYR_PGID=$(sed -n 's/^STATE_XEPHYR_PGID=//p' "$STATE")
+  STATE_HOST_DISPLAY=$(sed -n 's/^STATE_HOST_DISPLAY=//p' "$STATE")
+  STATE_HOMEDIR=$(sed -n 's/^STATE_HOMEDIR=//p' "$STATE")
+  STATE_SESSION_HOME=$(sed -n 's/^STATE_SESSION_HOME=//p' "$STATE")
+}
+
+pick_display() {
+  local n
+  for n in $(seq 1 99); do
+    [ -e "/tmp/.X$n-lock" ] && continue
+    [ -S "/tmp/.X11-unix/X$n" ] && continue
+    printf '%s' "$n"
+    return 0
+  done
+  return 1
+}
+
+ensure_symlink() {
+  local link="$1" target="$2"
+  if [ -L "$link" ] && [ "$(readlink -- "$link")" = "$target" ]; then
+    return 0
+  fi
+  if [ -e "$link" ] && [ ! -L "$link" ]; then
+    return 1
+  fi
+  sudo -n ln -sfn "$target" "$link" 2>/dev/null
+}
+
+setup_aliases() {
+  [ "$DEV_SHARE" = "1" ] || return 0
+  local ok=1
+  ensure_symlink /workspace /data/workspace || ok=0
+  ensure_symlink /config "$HOMEDIR" || ok=0
+  [ "$ok" = "1" ] && SESSION_HOME=/config
+}
+
+prepare() {
+  mkdir -p "$INST/tmp" "$INST/run" "$INST/log"
+  chmod 700 "$INST/run"
+  mkdir -p "$HOMEDIR/.config" "$HOMEDIR/.cache/tmp" "$HOMEDIR/.local/share"
+  [ -d "$HOMEDIR" ] || die "home does not exist: $HOMEDIR"
+}
+
+seed_home() {
+  [ "$HOMEDIR" = "$INST/home" ] || return 0
+  local template=/data/sandboxes/shared-home d xfconf bg
+  if [ ! -e "$INST/.seeded" ] || [ ! -e "$HOMEDIR/.profile" ]; then
+    mkdir -p "$HOMEDIR"
+    if [ -d "$template" ]; then
+      cp -a "$template/." "$HOMEDIR/" 2>/dev/null || true
+    fi
+    touch "$INST/.seeded"
+  fi
+  for d in Desktop Documents Downloads Music Pictures Public Templates Videos; do
+    mkdir -p "$HOMEDIR/$d"
+  done
+  mkdir -p "$HOMEDIR/.ssh" "$HOMEDIR/.config" "$HOMEDIR/.cache" "$HOMEDIR/.local/share"
+  chmod 700 "$HOMEDIR/.ssh" "$HOMEDIR/.cache"
+  if [ "$DEV_SHARE" = "1" ]; then
+    mkdir -p /data/cache/claude-state /data/cache/claude-auth
+    if [ ! -e /data/cache/claude-state/claude.json ] && [ -f "$HOMEDIR/.claude.json" ]; then
+      cp -a "$HOMEDIR/.claude.json" /data/cache/claude-state/claude.json
+    fi
+    rm -f "$HOMEDIR/.claude.json"
+    rm -rf "$HOMEDIR/.claude"
+    ln -sfn "$SESSION_HOME/.claude-state/claude.json" "$HOMEDIR/.claude.json"
+    ln -sfn /data/cache/claude-state "$HOMEDIR/.claude-state"
+    ln -sfn /data/cache/claude-auth "$HOMEDIR/.claude-auth"
+    ln -sfn /data/cache/android-keys "$HOMEDIR/.android"
+    ln -sfn /home/dev/.claude "$HOMEDIR/.claude"
+    [ -e /data/workspace/tools/gm/.gmnew ] && ln -sfn /workspace/tools/gm/.gmnew "$HOMEDIR/.gmnew"
+    [ -e /data/cache/gm/.gm-tools ] && ln -sfn /data/cache/gm/.gm-tools "$HOMEDIR/.gm-tools"
+  fi
+  xfconf="$HOMEDIR/.config/xfce4/xfconf/xfce-perchannel-xml"
+  mkdir -p "$xfconf"
+  if [ ! -f "$xfconf/xfce4-desktop.xml" ] || ! grep -q monitordefault "$xfconf/xfce4-desktop.xml"; then
+    case "$INSTANCE" in
+      dev1) bg="#1f3d6e" ;;
+      dev2) bg="#2e6b3a" ;;
+      dev3) bg="#7a2e2e" ;;
+      dev4) bg="#5b3a7a" ;;
+      *) bg="#1f3d6e" ;;
+    esac
+    python3 "$ROOT/lib/desktop-bg.py" "$bg" "$xfconf/xfce4-desktop.xml" 2>/dev/null || true
+  fi
+  if [ ! -f "$xfconf/xfwm4.xml" ] && [ -f /data/projects/dev-sandbox/xfce/xfwm4.xml ]; then
+    cp /data/projects/dev-sandbox/xfce/xfwm4.xml "$xfconf/xfwm4.xml"
+  fi
+}
+
+install_app_entry() {
+  local dir="$HOMEDIR/.local/share/applications" entry
+  mkdir -p "$dir"
+  for entry in google-chrome.desktop com.google.Chrome.desktop; do
+    printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=Google Chrome\nGenericName=Web Browser\nExec=%s %%U\nIcon=google-chrome\nTerminal=false\nCategories=Network;WebBrowser;\n' \
+      "$ROOT/lib/chrome-inside.sh" > "$dir/$entry"
+    chmod +x "$dir/$entry"
+  done
+}
+
+write_settings() {
+  local disp="$1" deny_write
+  deny_write=$(printf '%s\n' "$ROOT" /data/cache/srt-runtime)
+  SRT_INSTANCE="$INST" \
+  SRT_HOST_HOME="$HOME" \
+  SRT_HOST_RUNTIME_DIR="$HOST_RUNTIME_DIR" \
+  SRT_X_SOCKET="/tmp/.X11-unix/X$disp" \
+  SRT_OUT="$INST/settings.json" \
+  SRT_TEMPLATE="$ROOT/config/settings.template.json" \
+  SRT_SHARE_CONFIG="$ROOT/config/dev-share.json" \
+  SRT_DEV_SHARE="$DEV_SHARE" \
+  SRT_DEV_HOME="$DEV_HOME" \
+  SRT_HOMEDIR="$HOMEDIR" \
+  SRT_ALLOWED_DOMAINS="$ALLOW_DOMAINS" \
+  SRT_OPEN_NETWORK="$OPEN_NETWORK" \
+  SRT_DENY_WRITE="$deny_write" \
+  node "$ROOT/lib/make-settings.mjs" || die "could not write $INST/settings.json"
+}
+
+write_xauthority() {
+  local disp="$1" cookie
+  cookie=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+  rm -f "$INST/xauth"
+  xauth -f "$INST/xauth" add ":$disp" . "$cookie" 2>/dev/null || die "could not write the nested X cookie"
+  if [ -r "$HOST_XAUTHORITY" ]; then
+    xauth -f "$INST/xauth" merge "$HOST_XAUTHORITY" 2>/dev/null || true
+  fi
+}
+
+start_xephyr() {
+  local disp="$1" pid
+  setsid env DISPLAY="$HOST_DISPLAY" XAUTHORITY="$INST/xauth" \
+    Xephyr ":$disp" -auth "$INST/xauth" -screen "$SIZE" -noreset -no-host-grab \
+    -name "srt-desktop-$INSTANCE" -title "srt desktop: $INSTANCE" \
+    >"$INST/log/xephyr.log" 2>&1 < /dev/null &
+  pid=$!
+  local ok="" _
+  for _ in $(seq 1 120); do
+    if [ -S "/tmp/.X11-unix/X$disp" ] && XAUTHORITY="$INST/xauth" xdpyinfo -display ":$disp" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [ -z "$ok" ]; then
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    tail -n 20 "$INST/log/xephyr.log" >&2 || true
+    die "Xephyr failed to start on :$disp"
+  fi
+  printf '%s' "$pid"
+}
+
+start_session() {
+  local disp="$1" pid count _
+  setsid env -i \
+    PATH="$NODE_DIR:$DEV_PATH" \
+    HOME="$SESSION_HOME" TMPDIR="$INST/tmp" XDG_RUNTIME_DIR="$INST/run" \
+    XDG_CONFIG_HOME="$SESSION_HOME/.config" XDG_CACHE_HOME="$SESSION_HOME/.cache" \
+    XDG_DATA_HOME="$SESSION_HOME/.local/share" XDG_CONFIG_DIRS=/etc/xdg \
+    XDG_DATA_DIRS=/usr/local/share:/usr/share \
+    "${DEV_ENV[@]}" \
+    DISPLAY=":$disp" XAUTHORITY="$INST/xauth" \
+    USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash \
+    LANG="${LANG:-C.UTF-8}" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce \
+    "$SRT_BIN" --settings "$INST/settings.json" -c "exec bash '$ROOT/lib/session-inside.sh'" \
+    >"$INST/log/session.log" 2>&1 < /dev/null &
+  pid=$!
+  for _ in $(seq 1 150); do
+    count=$(XAUTHORITY="$INST/xauth" xwininfo -display ":$disp" -root -tree 2>/dev/null | grep -cE 'xfwm4|xfce4-panel|xfdesktop' || true)
+    [ "${count:-0}" -gt 0 ] && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.2
+  done
+  if ! kill -0 "$pid" 2>/dev/null; then
+    tail -n 30 "$INST/log/session.log" >&2 || true
+    die "the sandboxed XFCE session exited"
+  fi
+  printf '%s' "$pid"
+}
+
+discard_stale() {
+  [ -r "$STATE" ] || return 0
+  local pid
+  pid=$(sed -n 's/^STATE_XEPHYR_PGID=//p' "$STATE")
+  if [ -n "$pid" ]; then
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  fi
+  rm -f "$STATE"
+}
+
+cmd_start() {
+  is_running && die "instance '$INSTANCE' is already running on :$(sed -n 's/^STATE_DISPLAY=//p' "$STATE")"
+  discard_stale
+  prepare
+  setup_aliases
+  seed_home
+  install_app_entry
+  find_node
+  node "$ROOT/lib/apply-srt-patches.mjs" || true
+  local disp="${DISPLAY_NUM:-}"
+  if [ -z "$disp" ]; then
+    disp=$(pick_display) || die "no free nested display between :1 and :99"
+  fi
+  write_xauthority "$disp"
+  write_settings "$disp"
+  local xpid spid
+  xpid=$(start_xephyr "$disp")
+  XEPHYR_STARTED="$xpid"
+  trap 'if [ -n "${XEPHYR_STARTED:-}" ]; then kill -TERM -- "-$XEPHYR_STARTED" 2>/dev/null || true; fi' EXIT
+  spid=$(start_session "$disp")
+  trap - EXIT
+  XEPHYR_STARTED=""
+  printf 'STATE_INSTANCE=%s\nSTATE_DISPLAY=%s\nSTATE_SESSION_PGID=%s\nSTATE_XEPHYR_PGID=%s\nSTATE_HOST_DISPLAY=%s\nSTATE_HOMEDIR=%s\nSTATE_SESSION_HOME=%s\nSTATE_STARTED_AT=%s\n' \
+    "$INSTANCE" "$disp" "$spid" "$xpid" "$HOST_DISPLAY" "$HOMEDIR" "$SESSION_HOME" "$(date -Is)" > "$STATE"
+  printf 'started instance %s\n  nested display :%s (window on %s)\n  home           %s\n  instance dir   %s\n  logs           %s/log\n' \
+    "$INSTANCE" "$disp" "$HOST_DISPLAY" "$SESSION_HOME" "$INST" "$INST"
+}
+
+cmd_stop() {
+  read_state
+  if [ -n "${STATE_SESSION_PGID:-}" ]; then
+    kill -TERM -- "-$STATE_SESSION_PGID" 2>/dev/null || true
+    local _
+    for _ in $(seq 1 50); do kill -0 "$STATE_SESSION_PGID" 2>/dev/null || break; sleep 0.1; done
+    kill -KILL -- "-$STATE_SESSION_PGID" 2>/dev/null || true
+  fi
+  if [ -n "${STATE_XEPHYR_PGID:-}" ]; then
+    kill -TERM -- "-$STATE_XEPHYR_PGID" 2>/dev/null || true
+    local _
+    for _ in $(seq 1 50); do kill -0 "$STATE_XEPHYR_PGID" 2>/dev/null || break; sleep 0.1; done
+    kill -KILL -- "-$STATE_XEPHYR_PGID" 2>/dev/null || true
+  fi
+  if [ -L /config ] && [ "$(readlink -- /config)" = "${STATE_HOMEDIR:-}" ]; then
+    sudo -n rm -f /config 2>/dev/null || true
+  fi
+  rm -f "$STATE"
+  printf 'stopped instance %s (display :%s)\n' "$STATE_INSTANCE" "$STATE_DISPLAY"
+}
+
+cmd_status() {
+  if is_running; then
+    read_state
+    local count
+    count=$(XAUTHORITY="$INST/xauth" xwininfo -display ":$STATE_DISPLAY" -root -tree 2>/dev/null | grep -cE 'xfwm4|xfce4-panel|xfdesktop' || true)
+    printf 'running: instance=%s display=:%s home=%s session_pgid=%s xephyr_pgid=%s xfce_windows=%s\n' \
+      "$STATE_INSTANCE" "$STATE_DISPLAY" "$STATE_SESSION_HOME" "$STATE_SESSION_PGID" "$STATE_XEPHYR_PGID" "${count:-0}"
+    return 0
+  fi
+  printf 'not running: instance=%s\n' "$INSTANCE"
+  return 1
+}
+
+sandbox_env() {
+  find_node
+  printf 'PATH=%s:%s\n' "$NODE_DIR" "$DEV_PATH"
+  printf 'HOME=%s\nTMPDIR=%s\nXDG_RUNTIME_DIR=%s\n' "$STATE_SESSION_HOME" "$INST/tmp" "$INST/run"
+  printf 'XDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_DATA_HOME=%s\n' "$STATE_SESSION_HOME/.config" "$STATE_SESSION_HOME/.cache" "$STATE_SESSION_HOME/.local/share"
+  printf 'XDG_CONFIG_DIRS=/etc/xdg\nXDG_DATA_DIRS=/usr/local/share:/usr/share\n'
+  printf 'DISPLAY=:%s\nXAUTHORITY=%s\n' "$STATE_DISPLAY" "$INST/xauth"
+  printf 'USER=%s\nLOGNAME=%s\nSHELL=/bin/bash\n' "$(id -un)" "$(id -un)"
+  if [ -S "$INST/run/bus" ]; then
+    printf 'DBUS_SESSION_BUS_ADDRESS=unix:path=%s\n' "$INST/run/bus"
+  fi
+  printf 'LANG=%s\nXDG_SESSION_TYPE=x11\nXDG_CURRENT_DESKTOP=XFCE\nDESKTOP_SESSION=xfce\n' "${LANG:-C.UTF-8}"
+  local e
+  for e in "${DEV_ENV[@]}"; do printf '%s\n' "$e"; done
+}
+
+cmd_run() {
+  read_state
+  is_running || die "instance '$INSTANCE' is not running"
+  [ "${#args[@]}" -gt 0 ] || die "run needs a command after --"
+  cd "$INST"
+  local env_args=()
+  while IFS= read -r line; do env_args+=("$line"); done < <(sandbox_env)
+  exec env -i "${env_args[@]}" "$SRT_BIN" --settings "$INST/settings.json" -- /usr/bin/env "TMPDIR=$INST/tmp" "${args[@]}"
+}
+
+cmd_shell() {
+  args=(xterm -title "srt desktop shell: $INSTANCE" -e bash -l)
+  cmd_run
+}
+
+cmd_screenshot() {
+  read_state
+  is_running || die "instance '$INSTANCE' is not running"
+  local out="${args[0]:-$INST/screenshot-$(date +%Y%m%d-%H%M%S).png}"
+  local xwd="$INST/log/.capture.xwd"
+  XAUTHORITY="$INST/xauth" xwd -display ":$STATE_DISPLAY" -root -silent > "$xwd"
+  if command -v xwdtopnm >/dev/null 2>&1 && command -v pnmtopng >/dev/null 2>&1; then
+    xwdtopnm "$xwd" 2>/dev/null | pnmtopng > "$out"
+  else
+    python3 - "$xwd" "$out" <<'PY'
+import sys
+from PIL import Image
+Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2])
+PY
+  fi
+  printf '%s\n' "$out"
+}
+
+cmd_logs() {
+  for f in "$INST/log/session.log" "$INST/log/xephyr.log"; do
+    printf '==> %s <==\n' "$f"
+    tail -n 40 "$f" 2>/dev/null || true
+  done
+}
+
+case "$cmd" in
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  restart) if [ -r "$STATE" ]; then cmd_stop; fi; cmd_start ;;
+  status) cmd_status ;;
+  shell) cmd_shell ;;
+  run) cmd_run ;;
+  screenshot) cmd_screenshot ;;
+  logs) cmd_logs ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; die "unknown command: $cmd" ;;
+esac

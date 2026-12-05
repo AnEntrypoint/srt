@@ -1,0 +1,25 @@
+{
+  "network": {
+    "allowedDomains": [],
+    "deniedDomains": [],
+    "allowAllUnixSockets": true
+  },
+  "filesystem": {
+    "denyRead": [
+      "__HOST_HOME__",
+      "__HOST_RUNTIME_DIR__",
+      "/run/dbus",
+      "/tmp"
+    ],
+    "allowRead": [
+      "__INSTANCE__",
+      "__X_SOCKET__"
+    ],
+    "allowWrite": [
+      "__INSTANCE__/home",
+      "__INSTANCE__/tmp",
+      "__INSTANCE__/run"
+    ],
+    "denyWrite": []
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+vendor/sandbox-runtime/
+runs/
+.playwriter/
+__pycache__/
+*.pyc
+instances/

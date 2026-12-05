@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=srt desktop
+Comment=Start the sandboxed XFCE desktop on a private Xephyr display
+Exec=/data/workspace/srt/bin/srt-desktop start
+Path=/data/workspace/srt
+Icon=preferences-desktop-display
+Terminal=false
+Categories=Development;System;
+StartupNotify=true

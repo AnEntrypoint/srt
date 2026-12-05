@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandboxed XFCE on Xephyr — srt</title>
+<meta name="description" content="How AnEntrypoint/srt runs an XFCE desktop on a private Xephyr display inside Anthropic Sandbox Runtime, with dev-container paths, internet, and hardware WebGPU.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f4ef;
+    --surface: #fffdf8;
+    --ink: #1c1b19;
+    --muted: #5d5a52;
+    --line: #ddd8cc;
+    --accent: #2451c9;
+    --accent-ink: #ffffff;
+    --code: #f0ede5;
+    --good: #1f7a4d;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 18px 40px rgba(30,25,10,.07);
+    --radius: 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101113;
+      --surface: #17191c;
+      --ink: #ece9e2;
+      --muted: #a7a39a;
+      --line: #2b2e33;
+      --accent: #8aabff;
+      --accent-ink: #0f1424;
+      --code: #1e2125;
+      --good: #63d29a;
+      --shadow: 0 1px 2px rgba(0,0,0,.5), 0 24px 60px rgba(0,0,0,.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1020px, calc(100% - 40px)); margin: 0 auto; }
+  header.hero { padding: 72px 0 44px; }
+  .brand { font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: clamp(2.1rem, 5vw, 3.4rem); line-height: 1.08; letter-spacing: -0.02em; margin: 18px 0 20px; max-width: 18ch; }
+  .lede { font-size: clamp(1.05rem, 1.6vw, 1.22rem); color: var(--muted); max-width: 64ch; margin: 0 0 26px; }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .button {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 18px; border-radius: 999px;
+    background: var(--accent); color: var(--accent-ink);
+    font-weight: 650; font-size: 14px; text-decoration: none;
+    border: 1px solid transparent;
+  }
+  .button.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  main { padding-bottom: 72px; }
+  section { padding: 46px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(1.4rem, 2.4vw, 1.9rem); letter-spacing: -0.015em; margin: 0 0 10px; display: flex; gap: 12px; align-items: baseline; }
+  h2 .num { font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--accent); }
+  h3 { font-size: 1.08rem; margin: 28px 0 8px; }
+  p { max-width: 72ch; }
+  .muted { color: var(--muted); }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 22px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 20px 20px 18px; box-shadow: var(--shadow);
+  }
+  .card h3 { margin: 0 0 6px; font-size: 1.02rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .95rem; }
+  figure { margin: 26px 0 0; }
+  figure img { display: block; width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: 10px; }
+  .figrow { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; align-items: start; }
+  @media (max-width: 760px) { .figrow { grid-template-columns: 1fr; } }
+  pre {
+    background: var(--code); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; overflow-x: auto; margin: 16px 0;
+    font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+  p code, li code, td code { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 18px 0; font-size: .94rem; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  th { font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  td:first-child { white-space: nowrap; color: var(--muted); }
+  .diagram { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); margin-top: 22px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .svg-box { fill: var(--code); stroke: var(--line); stroke-width: 1.2; }
+  .svg-panel { fill: transparent; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 5; }
+  .svg-ink { fill: var(--ink); font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px; }
+  .svg-small { fill: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; }
+  .svg-line { stroke: var(--muted); stroke-width: 1.3; fill: none; }
+  .note { border-left: 3px solid var(--accent); padding: 2px 0 2px 18px; margin: 22px 0; color: var(--muted); }
+  ul { padding-left: 22px; }
+  li { margin: 6px 0; }
+  footer { border-top: 1px solid var(--line); padding: 30px 0 60px; color: var(--muted); font-size: .92rem; }
+  .pill { display: inline-block; font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .ok { color: var(--good); font-weight: 650; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="brand">AnEntrypoint / srt</div>
+    <h1>A sandboxed XFCE desktop on a private Xephyr display</h1>
+    <p class="lede">An XFCE session — window manager, panel, desktop, D-Bus, and Chrome — runs inside <a href="https://github.com/anthropics/sandbox-runtime">Anthropic Sandbox Runtime</a> on a nested X server. The host only sees one window, and the session gets the same home layout, paths, caches, internet, and GPU as a dev container.</p>
+    <div class="actions">
+      <a class="button" href="#quickstart">Quick start</a>
+      <a class="button ghost" href="https://github.com/AnEntrypoint/srt">Source on GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="what">
+    <div class="wrap">
+      <h2><span class="num">01</span> What it is</h2>
+      <p>Xephyr is a nested X server: a normal window on the host display that contains its own X screen. The whole desktop session is started on that display, and the entire process tree is wrapped by <code>srt</code>, which uses bubblewrap on Linux for filesystem and network isolation.</p>
+      <p>The result is a desktop that looks and behaves like the dev1–dev4 containers: <code>HOME=/config</code>, <code>/workspace</code>, the shared toolchain caches, Claude and Chrome, plus a real GPU-backed WebGPU adapter. The host home, host session bus, and host temp files are hidden.</p>
+      <figure>
+        <img src="assets/desktop.png" alt="The nested XFCE desktop: solid blue background, Home, File System and Trash icons, and the XFCE panel.">
+        <figcaption>The nested desktop on display <code>:1</code>. The host sees this as a single 1440×900 Xephyr window.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="architecture">
+    <div class="wrap">
+      <h2><span class="num">02</span> Architecture</h2>
+      <p>Xephyr draws on the host X server and serves a private display. Inside the bubblewrap sandbox, XFCE and Chrome share a private D-Bus and talk to Xephyr over the nested X socket. Network traffic goes through the srt proxy; Chrome gets a credential-injecting bridge; GPU access comes from the host render node.</p>
+      <div class="diagram">
+        <svg viewBox="0 0 980 400" role="img" aria-label="Diagram: host Xorg feeds Xephyr; Xephyr feeds a bubblewrap sandbox containing XFCE, Chrome, and a private D-Bus; the sandbox reaches the srt proxy and internet; /dev/dri and shared paths are bound into the sandbox.">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" class="svg-ink"></path>
+            </marker>
+          </defs>
+
+          <rect x="24" y="52" width="150" height="66" rx="12" class="svg-box"></rect>
+          <text x="99" y="78" text-anchor="middle" class="svg-ink">Host Xorg</text>
+          <text x="99" y="98" text-anchor="middle" class="svg-small">DISPLAY=:0.0</text>
+
+          <rect x="216" y="42" width="188" height="86" rx="12" class="svg-box"></rect>
+          <text x="310" y="70" text-anchor="middle" class="svg-ink">Xephyr :N</text>
+          <text x="310" y="90" text-anchor="middle" class="svg-small">one host window</text>
+          <text x="310" y="107" text-anchor="middle" class="svg-small">own MIT-MAGIC-COOKIE</text>
+          <line x1="176" y1="85" x2="212" y2="85" class="svg-line" marker-end="url(#arrow)"></line>
+
+          <rect x="444" y="24" width="330" height="240" rx="16" class="svg-panel"></rect>
+          <text x="460" y="48" class="svg-small">bwrap / srt sandbox</text>
+
+          <rect x="464" y="62" width="290" height="46" rx="10" class="svg-box"></rect>
+          <text x="609" y="90" text-anchor="middle" class="svg-ink">XFCE session</text>
+          <rect x="464" y="120" width="290" height="46" rx="10" class="svg-box"></rect>
+          <text x="609" y="148" text-anchor="middle" class="svg-ink">Chrome + WebGPU</text>
+          <rect x="464" y="178" width="290" height="46" rx="10" class="svg-box"></rect>
+          <text x="609" y="206" text-anchor="middle" class="svg-ink">private D-Bus</text>
+
+          <line x1="404" y1="85" x2="460" y2="85" class="svg-line" marker-end="url(#arrow)"></line>
+          <text x="432" y="76" text-anchor="middle" class="svg-small">X socket</text>
+
+          <rect x="820" y="120" width="136" height="66" rx="12" class="svg-box"></rect>
+          <text x="888" y="146" text-anchor="middle" class="svg-ink">Internet</text>
+          <text x="888" y="166" text-anchor="middle" class="svg-small">allowlist / open</text>
+
+          <rect x="686" y="196" width="136" height="52" rx="10" class="svg-box"></rect>
+          <text x="754" y="218" text-anchor="middle" class="svg-ink">srt proxy</text>
+          <text x="754" y="236" text-anchor="middle" class="svg-small">:3128 + auth</text>
+          <rect x="686" y="270" width="136" height="52" rx="10" class="svg-box"></rect>
+          <text x="754" y="292" text-anchor="middle" class="svg-ink">forwarder</text>
+          <text x="754" y="310" text-anchor="middle" class="svg-small">:3129 (no auth)</text>
+          <line x1="754" y1="248" x2="754" y2="266" class="svg-line" marker-end="url(#arrow)"></line>
+          <line x1="754" y1="196" x2="800" y2="168" class="svg-line" marker-end="url(#arrow)"></line>
+          <line x1="686" y1="205" x2="674" y2="205" class="svg-line" marker-end="url(#arrow)" transform="translate(0,0)"></line>
+          <text x="672" y="199" text-anchor="end" class="svg-small">3129</text>
+
+          <rect x="24" y="292" width="382" height="80" rx="12" class="svg-box"></rect>
+          <text x="215" y="318" text-anchor="middle" class="svg-ink">Host paths bound into the session</text>
+          <text x="215" y="338" text-anchor="middle" class="svg-small">/config  /workspace  /data/cache/*  ~/.claude</text>
+          <line x1="406" y1="320" x2="460" y2="240" class="svg-line" marker-end="url(#arrow)"></line>
+
+          <rect x="444" y="292" width="210" height="80" rx="12" class="svg-box"></rect>
+          <text x="549" y="318" text-anchor="middle" class="svg-ink">Host GPU</text>
+          <text x="549" y="338" text-anchor="middle" class="svg-small">/dev/dri/renderD129</text>
+          <line x1="654" y1="332" x2="700" y2="332" class="svg-line" marker-end="url(#arrow)"></line>
+          <text x="712" y="336" class="svg-small">--dev-bind</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <h2><span class="num">03</span> How it is built</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>1. A private display</h3>
+          <p>The launcher finds a free display, writes a fresh cookie for <code>:N</code> into an instance-local <code>xauth</code>, merges the host cookie, and starts <code>Xephyr :N -auth …</code>. Clients without the cookie get <code>Authorization required</code>.</p>
+        </div>
+        <div class="card">
+          <h3>2. A dev-parity home</h3>
+          <p>First start copies <code>/data/sandboxes/shared-home</code>, creates the standard XDG folders, and links <code>.claude</code>, <code>.claude-auth</code>, <code>.claude-state</code>, <code>.claude.json</code>, <code>.gm-tools</code>, <code>.gmnew</code>, and <code>.android</code> exactly as a dev container does. The session sees <code>HOME=/config</code> and <code>/workspace</code>.</p>
+        </div>
+        <div class="card">
+          <h3>3. One srt process</h3>
+          <p><code>srt --settings … -c "exec lib/session-inside.sh"</code> wraps the entire session. XFCE, its app launchers, D-Bus, and Chrome all inherit the filesystem and network policy; nothing escapes into the host context.</p>
+        </div>
+        <div class="card">
+          <h3>4. Private D-Bus</h3>
+          <p>The session daemon binds <code>$XDG_RUNTIME_DIR/bus</code> and runs from a private config with AppArmor mediation disabled. libdbus otherwise fails on the read-only <code>/sys</code> inside the sandbox.</p>
+        </div>
+        <div class="card">
+          <h3>5. Internet that works</h3>
+          <p>The generated config puts <code>*</code> in <code>allowedDomains</code> (a small local srt patch) so hostnames are reachable. The proxy still refuses loopback, link-local, multicast, cloud metadata, the host's own addresses, and the private ranges in <code>deniedResolvedAddresses</code>. IP literals need explicit entries.</p>
+        </div>
+        <div class="card">
+          <h3>6. Chrome without the prompt</h3>
+          <p>srt's proxy at <code>localhost:3128</code> requires Basic auth. <code>lib/proxy-auth-forwarder.py</code> listens on <code>127.0.0.1:3129</code> inside the sandbox and injects the header; Chrome is pointed at it and its proxy env is cleared.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="policy">
+    <div class="wrap">
+      <h2><span class="num">04</span> The sandbox policy</h2>
+      <p>The session home and tmp are writable, and the dev caches are shared with the containers. Everything else the session needs is read-only. The launcher and its runtime are explicitly protected so the sandbox cannot rewrite the code that starts it.</p>
+      <table>
+        <thead><tr><th>Rule</th><th>What it covers</th></tr></thead>
+        <tbody>
+          <tr><td>denyRead</td><td>Host <code>~</code> except the shared <code>~/.claude</code>; host <code>$XDG_RUNTIME_DIR</code>; <code>/run/dbus</code>; <code>/tmp</code> (the nested X socket is bound back).</td></tr>
+          <tr><td>allowWrite</td><td>Session <code>/config</code>, <code>tmp</code>, <code>run</code>; <code>/data/projects</code>; <code>/data/workspace</code>; <code>/data/sandboxes/dev1–dev4</code>; the shared <code>/data/cache/*</code> toolchains; host <code>~/.claude</code>.</td></tr>
+          <tr><td>denyWrite</td><td><code>/data/workspace/srt</code> and <code>/data/cache/srt-runtime</code> — the launcher and its runtime cannot be modified from inside.</td></tr>
+          <tr><td>network</td><td>Open hostnames through the proxy; private/loopback/metadata resolved addresses denied; dev box ports <code>127.0.0.1:3001–3004</code> explicitly allowed.</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><code>allowAllUnixSockets</code> is required because X11 and D-Bus are Unix sockets, and Linux srt cannot allowlist them by path. The host paths that could carry host authority are hidden with <code>denyRead</code> instead. Treat the desktop as a dev environment, not as a boundary from trusted host services.</p>
+    </div>
+  </section>
+
+  <section id="webgpu">
+    <div class="wrap">
+      <h2><span class="num">05</span> GPU, Vulkan, and WebGPU</h2>
+      <p>bubblewrap builds a fresh <code>/dev</code>, which hides the host GPU. The runtime patch adds <code>--dev-bind /dev/dri /dev/dri</code> and <code>--dev-bind /dev/kfd /dev/kfd</code> after <code>--dev</code>. Device access rides on the host's per-user ACL on the render nodes, so no supplementary group mapping is needed.</p>
+      <p>Chrome is launched directly with <code>--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --use-vulkan=native --ignore-gpu-blocklist --disable-vulkan-surface</code>. The last flag is essential: Xephyr has GLX but no DRI3, so Mesa refuses Vulkan presentation and Skia/SharedImage fails, leaving a blank window. Offscreen Vulkan fixes compositing while WebGPU keeps the hardware device.</p>
+      <div class="figrow">
+        <figure>
+          <img src="assets/webgpu.png" alt="Chrome inside the nested desktop rendering the WebGPU Hello Triangle sample: a red triangle on a black canvas.">
+          <figcaption>WebGPU Hello Triangle rendering in the sandboxed Chrome.</figcaption>
+        </figure>
+        <div>
+          <pre>vulkaninfo --summary
+GPU0:
+  deviceName = AMD Radeon 680M
+  driverName = radv
+  deviceType = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+
+navigator.gpu.requestAdapter()
+ADAPTER_OK vendor=amd arch=rdna-2</pre>
+          <p class="muted">The adapter is the host GPU, not SwiftShader.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart">
+    <div class="wrap">
+      <h2><span class="num">06</span> Quick start</h2>
+      <p>Dependencies: bubblewrap, socat, ripgrep, Xephyr, xfce4-session, xauth, xterm, netpbm, Node 22.12+, and <code>@anthropic-ai/sandbox-runtime</code> installed outside every writable share.</p>
+      <pre>bin/srt-desktop start
+bin/srt-desktop status
+bin/srt-desktop shell
+bin/srt-desktop run -- xterm -e 'ls /config'
+bin/srt-desktop screenshot /tmp/desktop.png
+bin/srt-desktop stop</pre>
+      <p>Options: <code>--instance NAME</code>, <code>--display N</code>, <code>--size 1920x1080</code>, <code>--allow-domains a.example,b.example</code>, <code>--restricted-network</code>, <code>--dev-home dev1…dev4</code>, <code>--no-dev-share</code>.</p>
+      <p>A desktop shortcut is installed as <code>~/Desktop/srt-desktop.desktop</code> and in the application menu; it runs <code>bin/srt-desktop start</code>. The same file lives at <code>desktop/srt-desktop.desktop</code> in the repository.</p>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="wrap">
+      <h2><span class="num">07</span> Trade-offs and limitations</h2>
+      <ul>
+        <li><strong>Local additions to srt.</strong> <code>allowedDomains</code> accepting <code>*</code>, the GPU binds, and <code>--disable-vulkan-surface</code> are local changes. <code>lib/apply-srt-patches.mjs</code> reapplies the runtime patches at every start.</li>
+        <li><strong>Programs that ignore <code>HTTP_PROXY</code></strong> still cannot reach the network; that is a known srt limitation.</li>
+        <li><strong>Local network by name</strong> is blocked by <code>deniedResolvedAddresses</code>. Use an explicit IP-literal entry when an intranet host must be reachable.</li>
+        <li><strong>Docker's socket is reachable</strong>, matching the dev machines, because Unix sockets cannot be path-allowlisted on Linux. The desktop is a trusted dev environment.</li>
+        <li><strong><code>/config</code> is a host symlink</strong> owned by the running instance; only one instance can own it at a time. It is removed on stop.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="pill">AnEntrypoint / srt</span>
+    <p>Built on <a href="https://github.com/anthropics/sandbox-runtime">Anthropic Sandbox Runtime</a>, Xephyr, and XFCE. Source and issues: <a href="https://github.com/AnEntrypoint/srt">github.com/AnEntrypoint/srt</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,50 @@
+{
+  "write": [
+    "/home/dev/.claude",
+    "/home/dev/.claude.json",
+    "/data/projects",
+    "/data/workspace",
+    "/data/sandboxes/logs",
+    "/data/sandboxes/dev1",
+    "/data/sandboxes/dev2",
+    "/data/sandboxes/dev3",
+    "/data/sandboxes/dev4",
+    "/data/sandboxes/shared-home",
+    "/data/cache/gm",
+    "/data/cache/claude-auth",
+    "/data/cache/claude-state",
+    "/data/cache/npm-global",
+    "/data/cache/google-cloud-sdk",
+    "/data/cache/bin",
+    "/data/cache/usrlocal",
+    "/data/cache/go",
+    "/data/cache/node",
+    "/data/cache/rustup",
+    "/data/cache/cargo",
+    "/data/cache/uv",
+    "/data/cache/npm",
+    "/data/cache/go-build",
+    "/data/cache/go-mod",
+    "/data/cache/huggingface",
+    "/data/cache/pip",
+    "/data/cache/pipx",
+    "/data/cache/apt-shared",
+    "/data/cache/torchinductor",
+    "/data/cache/triton",
+    "/data/cache/torch",
+    "/data/cache/ms-playwright",
+    "/data/cache/venvs",
+    "/data/cache/pyuser",
+    "/data/cache/android-keys"
+  ],
+  "read": [
+    "/data/cache/platform-tools",
+    "/data/projects/devsetup/sandbox/chromium-gpu.conf"
+  ],
+  "domains": [
+    "127.0.0.1:3001",
+    "127.0.0.1:3002",
+    "127.0.0.1:3003",
+    "127.0.0.1:3004"
+  ]
+}
