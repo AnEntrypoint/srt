@@ -268,7 +268,7 @@ start_xephyr() {
 start_session() {
   local disp="$1" pid count _
   setsid env -i \
-    PATH="$NODE_DIR:$DEV_PATH" \
+    PATH="$ROOT/lib/shim:$NODE_DIR:$DEV_PATH" \
     HOME="$SESSION_HOME" TMPDIR="$INST/tmp" XDG_RUNTIME_DIR="$INST/run" \
     XDG_CONFIG_HOME="$SESSION_HOME/.config" XDG_CACHE_HOME="$SESSION_HOME/.cache" \
     XDG_DATA_HOME="$SESSION_HOME/.local/share" XDG_CONFIG_DIRS=/etc/xdg \
@@ -368,7 +368,7 @@ cmd_status() {
 
 sandbox_env() {
   find_node
-  printf 'PATH=%s:%s\n' "$NODE_DIR" "$DEV_PATH"
+  printf 'PATH=%s:%s:%s\n' "$ROOT/lib/shim" "$NODE_DIR" "$DEV_PATH"
   printf 'HOME=%s\nTMPDIR=%s\nXDG_RUNTIME_DIR=%s\n' "$STATE_SESSION_HOME" "$INST/tmp" "$INST/run"
   printf 'XDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_DATA_HOME=%s\n' "$STATE_SESSION_HOME/.config" "$STATE_SESSION_HOME/.cache" "$STATE_SESSION_HOME/.local/share"
   printf 'XDG_CONFIG_DIRS=/etc/xdg\nXDG_DATA_DIRS=/usr/local/share:/usr/share\n'

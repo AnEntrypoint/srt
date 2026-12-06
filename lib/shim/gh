@@ -1,0 +1,8 @@
+#!/bin/sh
+for v in HTTPS_PROXY HTTP_PROXY https_proxy http_proxy; do
+  eval "val=\${$v-}"
+  [ -n "$val" ] || continue
+  val=$(printf '%s' "$val" | sed -e 's#@localhost:#@127.0.0.1:#' -e 's#//localhost:#//127.0.0.1:#')
+  export "$v=$val"
+done
+exec /usr/bin/gh "$@"
