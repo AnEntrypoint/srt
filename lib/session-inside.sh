@@ -22,7 +22,23 @@ for _ in $(seq 1 200); do
   sleep 0.05
 done
 
-xfce4-session
+xfce4-session &
+session_pid=$!
+
+for _ in $(seq 1 100); do
+  xfconf-query -c xfce4-screensaver -l >/dev/null 2>&1 && break
+  sleep 0.1
+done
+
+xfconf-query -c xfce4-screensaver -p /saver/enabled -n -t bool -s false >/dev/null 2>&1 || true
+xfconf-query -c xfce4-screensaver -p /saver/idle-activation/enabled -n -t bool -s false >/dev/null 2>&1 || true
+xfconf-query -c xfce4-screensaver -p /lock/enabled -n -t bool -s false >/dev/null 2>&1 || true
+xfconf-query -c xfce4-screensaver -p /lock/saver-activation/enabled -n -t bool -s false >/dev/null 2>&1 || true
+xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -n -t bool -s false >/dev/null 2>&1 || true
+xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-sleep -n -t bool -s false >/dev/null 2>&1 || true
+xfce4-screensaver-command -d >/dev/null 2>&1 || true
+
+wait "$session_pid"
 rc=$?
 
 kill "$bus_pid" 2>/dev/null || true

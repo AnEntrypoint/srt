@@ -291,6 +291,7 @@ bin/srt-desktop stop</pre>
         <li><strong>Local network by name</strong> is blocked by <code>deniedResolvedAddresses</code>. Use an explicit IP-literal entry when an intranet host must be reachable.</li>
         <li><strong>Docker's socket is reachable</strong>, matching the dev machines, because Unix sockets cannot be path-allowlisted on Linux. The desktop is a trusted dev environment.</li>
         <li><strong><code>/config</code> is a host symlink</strong> owned by the running instance; only one instance can own it at a time. It is removed on stop.</li>
+        <li><strong>Screen locking is disabled.</strong> The saver, idle activation, lock, and suspend/sleep locks are off in the sandbox; a lock screen would ask for the host account password via PAM. Unlock a stuck session with <code>bin/srt-desktop run --instance test -- xfce4-screensaver-command -d</code>.</li>
       </ul>
     </div>
   </section>

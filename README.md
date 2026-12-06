@@ -137,6 +137,20 @@ launches take the same path.
 Curl and other tools that honour `HTTP_PROXY` continue to use the
 authenticated proxy directly.
 
+## Screen locking
+
+Screen locking is disabled for the sandboxed session: `xfce4-screensaver`'s
+saver, idle activation, and lock are off, and the power manager does not lock
+on suspend or sleep. A lock screen would otherwise authenticate through PAM
+against the host account, which has no sandbox-specific password.
+
+If a session is locked anyway (for example through a manual lock command),
+unlock it over the session bus:
+
+```
+bin/srt-desktop run --instance test -- xfce4-screensaver-command -d
+```
+
 ## Notes
 
 - The session's D-Bus daemon uses a private config with AppArmor mediation
