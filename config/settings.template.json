@@ -13,7 +13,9 @@
     ],
     "allowRead": [
       "__INSTANCE__",
-      "__X_SOCKET__"
+      "__X_SOCKET__",
+      "__HOST_RUNTIME_DIR__/pulse",
+      "__HOST_RUNTIME_DIR__/pipewire-0"
     ],
     "allowWrite": [
       "__INSTANCE__/home",

@@ -275,6 +275,7 @@ start_session() {
     XDG_DATA_DIRS=/usr/local/share:/usr/share \
     "${DEV_ENV[@]}" \
     DISPLAY=":$disp" XAUTHORITY="$INST/xauth" \
+    PULSE_SERVER="unix:$HOST_RUNTIME_DIR/pulse/native" PIPEWIRE_RUNTIME_DIR="$HOST_RUNTIME_DIR" \
     USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash \
     LANG="${LANG:-C.UTF-8}" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce \
     "$SRT_BIN" --settings "$INST/settings.json" -c "exec bash '$ROOT/lib/session-inside.sh'" \
@@ -372,6 +373,7 @@ sandbox_env() {
   printf 'XDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_DATA_HOME=%s\n' "$STATE_SESSION_HOME/.config" "$STATE_SESSION_HOME/.cache" "$STATE_SESSION_HOME/.local/share"
   printf 'XDG_CONFIG_DIRS=/etc/xdg\nXDG_DATA_DIRS=/usr/local/share:/usr/share\n'
   printf 'DISPLAY=:%s\nXAUTHORITY=%s\n' "$STATE_DISPLAY" "$INST/xauth"
+  printf 'PULSE_SERVER=unix:%s/pulse/native\nPIPEWIRE_RUNTIME_DIR=%s\n' "$HOST_RUNTIME_DIR" "$HOST_RUNTIME_DIR"
   printf 'USER=%s\nLOGNAME=%s\nSHELL=/bin/bash\n' "$(id -un)" "$(id -un)"
   if [ -S "$INST/run/bus" ]; then
     printf 'DBUS_SESSION_BUS_ADDRESS=unix:path=%s\n' "$INST/run/bus"
