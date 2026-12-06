@@ -142,8 +142,17 @@ setup_aliases() {
 prepare() {
   mkdir -p "$INST/tmp" "$INST/run" "$INST/log"
   chmod 700 "$INST/run"
-  mkdir -p "$HOMEDIR/.config" "$HOMEDIR/.cache/tmp" "$HOMEDIR/.local/share"
+  mkdir -p "$HOMEDIR/.config" "$HOMEDIR/.cache/tmp" "$HOMEDIR/.local/share" "$HOMEDIR/.local/bin"
   [ -d "$HOMEDIR" ] || die "home does not exist: $HOMEDIR"
+  local c
+  if [ ! -e "$HOMEDIR/.local/bin/chrome" ]; then
+    for c in /home/dev/.playwriter/browsers/chrome-*/chrome-linux64/chrome; do
+      [ -x "$c" ] && { ln -sfn "$c" "$HOMEDIR/.local/bin/chrome"; break; }
+    done
+    if [ ! -e "$HOMEDIR/.local/bin/chrome" ] && [ -x /opt/google/chrome/chrome ]; then
+      ln -sfn /opt/google/chrome/chrome "$HOMEDIR/.local/bin/chrome"
+    fi
+  fi
 }
 
 seed_home() {

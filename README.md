@@ -153,6 +153,10 @@ bin/srt-desktop run --instance test -- xfce4-screensaver-command -d
 
 ## Notes
 
+- Chrome started by other tools inside the session goes through the host
+  `gpu-chrome` wrapper, which adds `--disable-vulkan-surface` and
+  `--disable-dev-shm-usage` when `SANDBOX_RUNTIME=1`, so agent-driven Chrome
+  windows render instead of going blank on Xephyr.
 - The session's D-Bus daemon uses a private config with AppArmor mediation
   disabled; libdbus otherwise fails on the read-only `/sys` inside the sandbox.
 - Chrome runs through `lib/chrome-inside.sh` (adds `--no-sandbox` and
