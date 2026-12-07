@@ -304,6 +304,22 @@ discard_stale() {
   rm -f "$STATE"
 }
 
+start_clipboard_bridge() {
+  local disp=$1
+  mkdir -p "$INST/log" "$INST/run"
+  setsid bash "$ROOT/lib/clipboard-bridge.sh" "$HOST_DISPLAY" "$HOST_XAUTHORITY" ":$disp" "$INST/xauth" \
+    >"$INST/log/clipboard.log" 2>&1 </dev/null &
+  printf '%s\n' "$!" > "$INST/run/clipboard.pid"
+}
+
+stop_clipboard_bridge() {
+  local f="$INST/run/clipboard.pid" pid
+  [ -f "$f" ] || return 0
+  pid=$(cat "$f")
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  rm -f "$f"
+}
+
 cmd_start() {
   is_running && die "instance '$INSTANCE' is already running on :$(sed -n 's/^STATE_DISPLAY=//p' "$STATE")"
   discard_stale
@@ -326,6 +342,7 @@ cmd_start() {
   spid=$(start_session "$disp")
   trap - EXIT
   XEPHYR_STARTED=""
+  start_clipboard_bridge "$disp"
   printf 'STATE_INSTANCE=%s\nSTATE_DISPLAY=%s\nSTATE_SESSION_PGID=%s\nSTATE_XEPHYR_PGID=%s\nSTATE_HOST_DISPLAY=%s\nSTATE_HOMEDIR=%s\nSTATE_SESSION_HOME=%s\nSTATE_STARTED_AT=%s\n' \
     "$INSTANCE" "$disp" "$spid" "$xpid" "$HOST_DISPLAY" "$HOMEDIR" "$SESSION_HOME" "$(date -Is)" > "$STATE"
   printf 'started instance %s\n  nested display :%s (window on %s)\n  home           %s\n  instance dir   %s\n  logs           %s/log\n' \
@@ -346,6 +363,7 @@ cmd_stop() {
     for _ in $(seq 1 50); do kill -0 "$STATE_XEPHYR_PGID" 2>/dev/null || break; sleep 0.1; done
     kill -KILL -- "-$STATE_XEPHYR_PGID" 2>/dev/null || true
   fi
+  stop_clipboard_bridge
   if [ -L /config ] && [ "$(readlink -- /config)" = "${STATE_HOMEDIR:-}" ]; then
     sudo -n rm -f /config 2>/dev/null || true
   fi
