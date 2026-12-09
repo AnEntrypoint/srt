@@ -10,6 +10,7 @@ ALLOW_DOMAINS=${SRT_DESKTOP_ALLOW_DOMAINS:-}
 DEV_SHARE=${SRT_DESKTOP_DEV_SHARE:-1}
 DEV_HOME=${SRT_DESKTOP_DEV_HOME:-}
 OPEN_NETWORK=${SRT_DESKTOP_OPEN_NETWORK:-1}
+DIRECT_NETWORK=${SRT_DESKTOP_DIRECT_NETWORK:-1}
 STATE_ROOT=${SRT_DESKTOP_STATE_DIR:-/data/cache/srt-desktop/instances}
 if [ -x /data/cache/srt-runtime/node_modules/.bin/srt ]; then
   SRT_BIN=${SRT_BIN:-/data/cache/srt-runtime/node_modules/.bin/srt}
@@ -43,6 +44,8 @@ options:
   --allow-domains LIST  comma-separated network allowlist
   --dev-home NAME       use dev1..dev4 container home as HOME
   --no-dev-share        skip the shared dev caches and path aliases
+  --direct-network      share the host network with no proxy (default)
+  --proxied-network     route all traffic through the srt filtering proxy
   --restricted-network  only allow --allow-domains hosts (no open internet)
   --                    end options; the rest is the command for run
 EOF
@@ -60,7 +63,9 @@ while [ $# -gt 0 ]; do
     --dev-home) DEV_HOME=${2:?--dev-home needs dev1..dev4}; DEV_SHARE=1; shift 2 ;;
     --no-dev-share) DEV_SHARE=0; shift ;;
     --dev-share) DEV_SHARE=1; shift ;;
-    --restricted-network) OPEN_NETWORK=0; shift ;;
+    --direct-network) DIRECT_NETWORK=1; shift ;;
+    --proxied-network) DIRECT_NETWORK=0; shift ;;
+    --restricted-network) OPEN_NETWORK=0; DIRECT_NETWORK=0; shift ;;
     --open-network) OPEN_NETWORK=1; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; args+=("$@"); break ;;
@@ -227,6 +232,7 @@ write_settings() {
   SRT_HOMEDIR="$HOMEDIR" \
   SRT_ALLOWED_DOMAINS="$ALLOW_DOMAINS" \
   SRT_OPEN_NETWORK="$OPEN_NETWORK" \
+  SRT_DIRECT_NETWORK="$DIRECT_NETWORK" \
   SRT_DENY_WRITE="$deny_write" \
   node "$ROOT/lib/make-settings.mjs" || die "could not write $INST/settings.json"
 }
@@ -276,6 +282,7 @@ start_session() {
     "${DEV_ENV[@]}" \
     DISPLAY=":$disp" XAUTHORITY="$INST/xauth" \
     PULSE_SERVER="unix:$HOST_RUNTIME_DIR/pulse/native" PIPEWIRE_RUNTIME_DIR="$HOST_RUNTIME_DIR" \
+    SRT_DIRECT_NETWORK="$DIRECT_NETWORK" \
     USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash \
     LANG="${LANG:-C.UTF-8}" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce \
     "$SRT_BIN" --settings "$INST/settings.json" -c "exec bash '$ROOT/lib/session-inside.sh'" \
@@ -391,7 +398,7 @@ sandbox_env() {
   printf 'XDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_DATA_HOME=%s\n' "$STATE_SESSION_HOME/.config" "$STATE_SESSION_HOME/.cache" "$STATE_SESSION_HOME/.local/share"
   printf 'XDG_CONFIG_DIRS=/etc/xdg\nXDG_DATA_DIRS=/usr/local/share:/usr/share\n'
   printf 'DISPLAY=:%s\nXAUTHORITY=%s\n' "$STATE_DISPLAY" "$INST/xauth"
-  printf 'PULSE_SERVER=unix:%s/pulse/native\nPIPEWIRE_RUNTIME_DIR=%s\n' "$HOST_RUNTIME_DIR" "$HOST_RUNTIME_DIR"
+  printf 'PULSE_SERVER=unix:%s/pulse/native\nPIPEWIRE_RUNTIME_DIR=%s\nSRT_DIRECT_NETWORK=%s\n' "$HOST_RUNTIME_DIR" "$HOST_RUNTIME_DIR" "$DIRECT_NETWORK"
   printf 'USER=%s\nLOGNAME=%s\nSHELL=/bin/bash\n' "$(id -un)" "$(id -un)"
   if [ -S "$INST/run/bus" ]; then
     printf 'DBUS_SESSION_BUS_ADDRESS=unix:path=%s\n' "$INST/run/bus"
@@ -408,7 +415,7 @@ cmd_run() {
   cd "$INST"
   local env_args=()
   while IFS= read -r line; do env_args+=("$line"); done < <(sandbox_env)
-  exec env -i "${env_args[@]}" "$SRT_BIN" --settings "$INST/settings.json" -- /usr/bin/env "TMPDIR=$INST/tmp" "${args[@]}"
+  exec env -i "${env_args[@]}" "$SRT_BIN" --settings "$INST/settings.json" -- /usr/bin/env "TMPDIR=$INST/tmp" bash -c 'source "$0"; sandbox_local_proxy; exec "$@"' "$ROOT/lib/sandbox-proxy.sh" "${args[@]}"
 }
 
 cmd_shell() {
