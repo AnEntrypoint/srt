@@ -39,6 +39,38 @@ def pump(src, dst):
             pass
 
 
+def read_head(sock):
+    buf = b""
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(65536)
+        if not chunk:
+            raise ConnectionError("upstream closed before the response head")
+        buf += chunk
+        if len(buf) > 1048576:
+            raise ConnectionError("upstream response head too large")
+    return buf
+
+
+def open_upstream(payload, attempts=4):
+    last = None
+    for _ in range(attempts):
+        upstream = None
+        try:
+            upstream = socket.create_connection(UPSTREAM, timeout=30)
+            upstream.sendall(payload)
+            head = read_head(upstream)
+            parts = head.split(b" ", 2)
+            if len(parts) >= 2 and parts[1] == b"502":
+                raise ConnectionError("upstream answered 502")
+            upstream.settimeout(120)
+            return upstream, head
+        except OSError as err:
+            last = err
+            if upstream is not None:
+                upstream.close()
+    raise last
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         try:
@@ -71,8 +103,8 @@ class Handler(socketserver.BaseRequestHandler):
         ):
             headers.append(b"Connection: close")
         payload = b"\r\n".join([request_line] + headers) + b"\r\n" + AUTH + b"\r\n" + rest
-        upstream = socket.create_connection(UPSTREAM, timeout=30)
-        upstream.sendall(payload)
+        upstream, head = open_upstream(payload)
+        self.request.sendall(head)
         back = threading.Thread(target=pump, args=(upstream, self.request), daemon=True)
         back.start()
         pump(self.request, upstream)
