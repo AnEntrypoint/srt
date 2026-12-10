@@ -3,7 +3,7 @@ set -uo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 proxy="${HTTP_PROXY:-${http_proxy:-}}"
-data_dir="${HOME}/.config/srt-desktop-chrome"
+data_dir="${HOME}/.config/srt-desktop-chrome-${SRT_INSTANCE:-main}"
 export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/radeon_icd.json}"
 export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-radeonsi}"
 flags=(--no-sandbox --disable-dev-shm-usage "--user-data-dir=$data_dir"

@@ -46,6 +46,17 @@ it from there, so commands run through `run` see the same network as the session
 Restarting with a different mode needs the option or `SRT_DESKTOP_DIRECT_NETWORK`
 set again on the restart.
 
+## Several desktops
+
+Up to four desktops can run at once: `desk1` to `desk4`, each started or stopped
+from its own icon (`desktop/srt-desktop-N.desktop`, which runs
+`bin/srt-toggle deskN`). They share one home, `/data/cache/srt-desktop/home`
+(`SRT_DESKTOP_HOME` overrides it), seeded from `shared-home` once, and
+`/config` points at it. Each desktop has its own display, X cookie, D-Bus,
+clipboard bridge, network mode and Chrome profile (`~/.config/srt-desktop-chrome-<instance>`),
+so the desktops don't hand windows to each other. `/config` is removed only when
+the last desktop stops. Settings that XFCE keeps in the shared home are shared too.
+
 ## Desktop shortcut
 
 `desktop/srt-desktop.desktop` starts the session. Install it on the host

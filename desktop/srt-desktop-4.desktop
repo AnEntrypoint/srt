@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=srt 4
+Comment=Start or stop the srt desktop instance desk4
+Exec=/data/workspace/srt/bin/srt-toggle desk4
+Path=/data/workspace/srt
+Icon=preferences-desktop-display
+Terminal=false

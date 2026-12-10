@@ -83,7 +83,7 @@ if [ -n "$DEV_HOME" ]; then
   esac
   HOMEDIR="/data/sandboxes/$DEV_HOME/home"
 else
-  HOMEDIR="$INST/home"
+  HOMEDIR="${SRT_DESKTOP_HOME:-/data/cache/srt-desktop/home}"
 fi
 SESSION_HOME="$HOMEDIR"
 XEPHYR_STARTED=""
@@ -163,14 +163,14 @@ prepare() {
 }
 
 seed_home() {
-  [ "$HOMEDIR" = "$INST/home" ] || return 0
+  [ -n "$DEV_HOME" ] && return 0
   local template=/data/sandboxes/shared-home d xfconf bg
-  if [ ! -e "$INST/.seeded" ] || [ ! -e "$HOMEDIR/.profile" ]; then
+  if [ ! -e "$HOMEDIR.seeded" ] || [ ! -e "$HOMEDIR/.profile" ]; then
     mkdir -p "$HOMEDIR"
     if [ -d "$template" ]; then
       cp -a "$template/." "$HOMEDIR/" 2>/dev/null || true
     fi
-    touch "$INST/.seeded"
+    touch "$HOMEDIR.seeded"
   fi
   for d in Desktop Documents Downloads Music Pictures Public Templates Videos; do
     mkdir -p "$HOMEDIR/$d"
@@ -284,7 +284,7 @@ start_session() {
     "${DEV_ENV[@]}" \
     DISPLAY=":$disp" XAUTHORITY="$INST/xauth" \
     PULSE_SERVER="unix:$HOST_RUNTIME_DIR/pulse/native" PIPEWIRE_RUNTIME_DIR="$HOST_RUNTIME_DIR" \
-    SRT_DIRECT_NETWORK="$DIRECT_NETWORK" \
+    SRT_DIRECT_NETWORK="$DIRECT_NETWORK" SRT_INSTANCE="$INSTANCE" \
     USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/bash \
     LANG="${LANG:-C.UTF-8}" XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce \
     "$SRT_BIN" --settings "$INST/settings.json" -c "exec bash '$ROOT/lib/session-inside.sh'" \
@@ -358,6 +358,16 @@ cmd_start() {
     "$INSTANCE" "$disp" "$HOST_DISPLAY" "$SESSION_HOME" "$INST" "$INST"
 }
 
+any_live_instance() {
+  local f pid
+  for f in "$STATE_ROOT"/*/state.env; do
+    [ -r "$f" ] || continue
+    pid=$(sed -n 's/^STATE_SESSION_PGID=//p' "$f")
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && return 0
+  done
+  return 1
+}
+
 cmd_stop() {
   read_state
   if [ -n "${STATE_SESSION_PGID:-}" ]; then
@@ -373,10 +383,10 @@ cmd_stop() {
     kill -KILL -- "-$STATE_XEPHYR_PGID" 2>/dev/null || true
   fi
   stop_clipboard_bridge
-  if [ -L /config ] && [ "$(readlink -- /config)" = "${STATE_HOMEDIR:-}" ]; then
+  rm -f "$STATE"
+  if ! any_live_instance && [ -L /config ] && [ "$(readlink -- /config)" = "${STATE_HOMEDIR:-}" ]; then
     sudo -n rm -f /config 2>/dev/null || true
   fi
-  rm -f "$STATE"
   printf 'stopped instance %s (display :%s)\n' "$STATE_INSTANCE" "$STATE_DISPLAY"
 }
 
@@ -400,7 +410,7 @@ sandbox_env() {
   printf 'XDG_CONFIG_HOME=%s\nXDG_CACHE_HOME=%s\nXDG_DATA_HOME=%s\n' "$STATE_SESSION_HOME/.config" "$STATE_SESSION_HOME/.cache" "$STATE_SESSION_HOME/.local/share"
   printf 'XDG_CONFIG_DIRS=/etc/xdg\nXDG_DATA_DIRS=/usr/local/share:/usr/share\n'
   printf 'DISPLAY=:%s\nXAUTHORITY=%s\n' "$STATE_DISPLAY" "$INST/xauth"
-  printf 'PULSE_SERVER=unix:%s/pulse/native\nPIPEWIRE_RUNTIME_DIR=%s\nSRT_DIRECT_NETWORK=%s\n' "$HOST_RUNTIME_DIR" "$HOST_RUNTIME_DIR" "$DIRECT_NETWORK"
+  printf 'PULSE_SERVER=unix:%s/pulse/native\nPIPEWIRE_RUNTIME_DIR=%s\nSRT_DIRECT_NETWORK=%s\nSRT_INSTANCE=%s\n' "$HOST_RUNTIME_DIR" "$HOST_RUNTIME_DIR" "$DIRECT_NETWORK" "$INSTANCE"
   printf 'USER=%s\nLOGNAME=%s\nSHELL=/bin/bash\n' "$(id -un)" "$(id -un)"
   if [ -S "$INST/run/bus" ]; then
     printf 'DBUS_SESSION_BUS_ADDRESS=unix:path=%s\n' "$INST/run/bus"

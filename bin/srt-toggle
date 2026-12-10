@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+name=${1:?usage: srt-toggle <instance>}
+
+if "$ROOT/bin/srt-desktop" status --instance "$name" | grep -q '^running:'; then
+  exec "$ROOT/bin/srt-desktop" stop --instance "$name"
+fi
+exec "$ROOT/bin/srt-desktop" start --instance "$name"

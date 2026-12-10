@@ -41,6 +41,7 @@ PATH and cache environment the dev containers used to have.
 ## Invariants
 
 - No comments in code; make behavior self-explanatory.
+- Several desktops run at once (desk1..desk4): one shared home, per-instance state. Stopping one must not remove `/config` while another is live.
 - The only desktop shortcut installed is `srt-desktop` (`desktop/srt-desktop.desktop`).
   The other Desktop entries come from the seeded home.
 - Change the template or `lib/make-settings.mjs` for sandbox policy, never a
