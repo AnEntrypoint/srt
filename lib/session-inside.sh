@@ -3,6 +3,7 @@ set -uo pipefail
 
 : "${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is required}"
 export TMPDIR="$HOME/.cache/tmp"
+export SANDBOX_RUNTIME=1
 mkdir -p "$TMPDIR"
 source "$(dirname -- "${BASH_SOURCE[0]}")/sandbox-proxy.sh"
 sandbox_local_proxy
