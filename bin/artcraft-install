@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+AC=${ARTCRAFT_ROOT:-/data/workspace/ac}
+BIN=${ARTCRAFT_BIN:-/data/cache/bin}
+SHARED_HOME=${SRT_DESKTOP_HOME:-/data/cache/srt-desktop/home}
+DESKTOP_INSTANCE=${ARTCRAFT_SANDBOX_INSTANCE:-desk1}
+CLAUDE=${CLAUDE_BIN:-$(command -v claude)}
+
+mkdir -p "$BIN" "$SHARED_HOME/Desktop" "$SHARED_HOME/.local/share/applications"
+
+apps=()
+for dir in "$AC"/*/*-linux-x86_64; do
+  [ -d "$dir" ] || continue
+  app=$(basename "$(dirname "$dir")")
+  apps+=("$app")
+  ln -sfn "$dir/bin/$app" "$BIN/$app"
+  ln -sfn "$dir/bin/$app-cli" "$BIN/$app-cli"
+
+  icon=$(find "$dir/share/icons" -name "ai.storyteller.$app.png" -path '*256x256*' | head -1)
+  for desk in "$dir"/share/applications/*.desktop; do
+    name=$(basename "$desk")
+    for dest in "$HOME/Desktop" "$HOME/.local/share/applications" "$SHARED_HOME/Desktop" "$SHARED_HOME/.local/share/applications"; do
+      mkdir -p "$dest"
+      sed -e "s#^Exec=$app #Exec=$BIN/$app #" -e "s#^Exec=$app\$#Exec=$BIN/$app#" \
+          -e "s#^Icon=.*#Icon=${icon:-$app}#" "$desk" > "$dest/$name"
+      chmod 755 "$dest/$name"
+    done
+  done
+done
+
+for app in "${apps[@]}"; do
+  "$CLAUDE" mcp remove --scope user "$app" >/dev/null 2>&1 || true
+done
+
+MANAGED_DIR=/etc/claude-code
+MANAGED_FILE="$MANAGED_DIR/managed-mcp.json"
+servers=$(for app in "${apps[@]}"; do printf '%s\n' "$app"; done | python3 -c '
+import json, sys
+bin_dir = sys.argv[1]
+apps = [line.strip() for line in sys.stdin if line.strip()]
+servers = {a: {"command": f"{bin_dir}/{a}-cli", "args": ["mcp"]} for a in apps}
+print(json.dumps({"mcpServers": servers}, indent=2))
+' "$BIN")
+sudo -n mkdir -p "$MANAGED_DIR"
+printf '%s\n' "$servers" | sudo -n tee "$MANAGED_FILE" >/dev/null
+sudo -n chmod 644 "$MANAGED_FILE"
+echo "managed MCP written to $MANAGED_FILE"
+
+printf 'installed %d artcraft apps: %s\n' "${#apps[@]}" "${apps[*]}"

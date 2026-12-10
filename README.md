@@ -57,6 +57,24 @@ clipboard bridge, network mode and Chrome profile (`~/.config/srt-desktop-chrome
 so the desktops don't hand windows to each other. `/config` is removed only when
 the last desktop stops. Settings that XFCE keeps in the shared home are shared too.
 
+## ArtCraft suite
+
+The ArtCraft suite (13 apps: cadcraft, deckcraft, designcraft, effectcraft, figcraft,
+filmcraft, gridcraft, lightcraft, pdfcraft, photocraft, soundcraft, vectorcraft,
+wordcraft) lives in `/data/workspace/ac`, which every desktop and the host can read.
+`bin/artcraft-install` (idempotent) does the following:
+
+- links each app and `<app>-cli` into `/data/cache/bin`, which is on the PATH of the
+  host and of the sandbox;
+- writes the desktop entries (`ai.storyteller.<app>.desktop`) with absolute `Exec=` and
+  `Icon=` paths to the host's `~/Desktop` and app menu, and to the shared desktop
+  home's `Desktop` and app menu, so every srt desktop shows them;
+- writes `/etc/claude-code/managed-mcp.json`, a system-wide MCP config. Claude Code reads it
+  for every user and agent on the machine, including the sandboxed desktops, and it
+  registers each app's headless `<app>-cli mcp` server. Per-user registrations are removed.
+
+Re-run the installer after updating the suite.
+
 ## Desktop shortcut
 
 `desktop/srt-desktop.desktop` starts the session. Install it on the host
