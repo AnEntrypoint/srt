@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+CONF="$ROOT/config/instances.conf"
+WAN=${SRT_NAT_WAN:-wlp4s0}
+RULESET=/run/srt-nat.nft
+
+nat_entries() {
+  awk '$2 == "nat" && $3 ~ /^[0-9]+$/ {print $1, $3}' "$CONF" 2>/dev/null
+}
+
+apply() {
+  local name idx ns h c sub
+  local entries
+  entries=$(nat_entries)
+  sysctl -qw net.ipv4.ip_forward=1
+  while read -r name idx; do
+    [ -n "$name" ] || continue
+    ns="srt-$name"; h="ngh$idx"; c="ngc$idx"; sub="10.200.$idx"
+    ip netns list | awk '{print $1}' | grep -qx "$ns" || ip netns add "$ns"
+    if ip link show "$c" >/dev/null 2>&1; then
+      ip link set "$c" netns "$ns"
+    fi
+    ip link show "$h" >/dev/null 2>&1 || ip link add "$h" type veth peer name "$c"
+    if ip link show "$c" >/dev/null 2>&1; then
+      ip link set "$c" netns "$ns"
+    fi
+    ip addr flush dev "$h" 2>/dev/null || true
+    ip addr add "$sub.1/30" dev "$h" 2>/dev/null || true
+    ip link set "$h" up
+    ip -n "$ns" link set lo up
+    ip -n "$ns" addr flush dev "$c" 2>/dev/null || true
+    ip -n "$ns" addr add "$sub.2/30" dev "$c"
+    ip -n "$ns" link set "$c" up
+    ip -n "$ns" route replace default via "$sub.1"
+    mkdir -p "/etc/netns/$ns"
+    printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "/etc/netns/$ns/resolv.conf"
+  done <<< "$entries"
+  while read -r name idx; do
+    [ -n "$name" ] || continue
+    sub="10.200.$idx.0/30"
+    iptables -C FORWARD -s "$sub" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -s "$sub" -j ACCEPT
+    iptables -C FORWARD -d "$sub" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d "$sub" -j ACCEPT
+  done <<< "$entries"
+  write_ruleset "$entries"
+  nft delete table inet srt_nat 2>/dev/null || true
+  nft -f "$RULESET"
+  echo "srt-nat: applied $(printf '%s\n' "$entries" | grep -c .) NAT instance(s)"
+}
+
+write_ruleset() {
+  local entries=$1 name idx sub
+  {
+    echo 'table inet srt_nat {'
+    echo '  chain forward {'
+    echo '    type filter hook forward priority 0; policy accept;'
+    while read -r name idx; do
+      [ -n "$name" ] || continue
+      sub="10.200.$idx.0/30"
+      echo "    ip saddr $sub ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } drop"
+    done <<< "$entries"
+    echo '  }'
+    echo '  chain input {'
+    echo '    type filter hook input priority 0; policy accept;'
+    while read -r name idx; do
+      [ -n "$name" ] || continue
+      echo "    ip saddr 10.200.$idx.0/30 drop"
+    done <<< "$entries"
+    echo '  }'
+    echo '  chain postrouting {'
+    echo '    type nat hook postrouting priority srcnat; policy accept;'
+    while read -r name idx; do
+      [ -n "$name" ] || continue
+      echo "    ip saddr 10.200.$idx.0/30 oifname \"$WAN\" masquerade"
+    done <<< "$entries"
+    echo '  }'
+    echo '}'
+  } > "$RULESET"
+}
+
+status() {
+  local name idx
+  while read -r name idx; do
+    [ -n "$name" ] || continue
+    echo "== srt-$name (10.200.$idx.0/30)"
+    ip -n "srt-$name" -br addr 2>/dev/null || echo "  no namespace"
+  done <<< "$(nat_entries)"
+  nft list table inet srt_nat 2>/dev/null | head -40 || echo "no srt_nat table"
+}
+
+case "${1:-}" in
+  apply) apply ;;
+  status) status ;;
+  *) echo "usage: srt-nat apply|status" >&2; exit 2 ;;
+esac

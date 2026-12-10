@@ -92,6 +92,7 @@ install -m 0755 desktop/srt-desktop.desktop ~/.local/share/applications/srt-desk
   `SRT_DESKTOP_STATE_DIR`): `home`, `tmp`, `run`, `xauth`, generated
   `settings.json`, `log`, and `state.env`.
 - `config/instances.conf` sets each instance's default network mode.
+- `config/instances.conf` lines: `<instance> direct|proxied|nat [index]`.
 - Logs in `log/`: `session.log` (XFCE), `xephyr.log`, and `clipboard.log` (the bridge).
 - On first start the instance home is copied from
   `/data/sandboxes/shared-home`, then given the standard XDG folders and the
@@ -139,6 +140,15 @@ Three modes, chosen per instance:
   network restriction and proxy when `SRT_DIRECT_NETWORK=1`.
 - **Restricted (`--restricted-network`).** Proxied, with the allowlist only
   (`--allow-domains` adds names).
+- **NAT (`nat` in `config/instances.conf`).** The instance runs in its own network
+  namespace `srt-<instance>`, joined to the host by a veth pair on `10.200.<N>.0/30`
+  (`<N>` is the third column). The host masquerades that subnet out through `wlp4s0`.
+  The namespace has no LAN route and can't reach host services or other NAT
+  subnets, and nothing can connect in. The launcher starts the instance inside the
+  namespace (`sudo -n ip netns exec` plus `setpriv` to drop to the user), and
+  `sudo -n bin/srt-nat apply` builds the namespaces, veths and nftables rules from
+  `config/instances.conf` before each start. Rules are regenerated on every apply,
+  so they survive a reboot once the instance starts again.
 
 The srt copy is patched locally (`lib/apply-srt-patches.mjs`, idempotent, applied
 at every start to the runtime and the project copy): `*` accepted in

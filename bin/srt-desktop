@@ -79,6 +79,12 @@ STATE="$INST/state.env"
 if [ -z "$DIRECT_NETWORK" ]; then
   DIRECT_NETWORK=$(awk -v n="$INSTANCE" '$1==n {print ($2=="direct") ? 1 : 0; found=1} END {if (!found) print 0}' "$ROOT/config/instances.conf" 2>/dev/null || echo 0)
 fi
+NAT_INDEX=$(awk -v n="$INSTANCE" '$1==n && $2=="nat" && $3 ~ /^[0-9]+$/ {print $3}' "$ROOT/config/instances.conf" 2>/dev/null)
+NS_PREFIX=()
+if [ -n "$NAT_INDEX" ]; then
+  DIRECT_NETWORK=1
+  NS_PREFIX=(sudo -n ip netns exec "srt-$INSTANCE" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups)
+fi
 if [ -n "$DEV_HOME" ]; then
 case "$DEV_HOME" in
     dev1|dev2|dev3|dev4) ;;
@@ -278,7 +284,7 @@ start_xephyr() {
 
 start_session() {
   local disp="$1" pid count _
-  setsid env -i \
+  "${NS_PREFIX[@]}" setsid env -i \
     PATH="$ROOT/lib/shim:$NODE_DIR:$DEV_PATH" \
     HOME="$SESSION_HOME" TMPDIR="$INST/tmp" XDG_RUNTIME_DIR="$INST/run" \
     XDG_CONFIG_HOME="$SESSION_HOME/.config" XDG_CACHE_HOME="$SESSION_HOME/.cache" \
@@ -296,10 +302,15 @@ start_session() {
   for _ in $(seq 1 150); do
     count=$(XAUTHORITY="$INST/xauth" xwininfo -display ":$disp" -root -tree 2>/dev/null | grep -cE 'xfwm4|xfce4-panel|xfdesktop' || true)
     [ "${count:-0}" -gt 0 ] && break
-    kill -0 "$pid" 2>/dev/null || break
+    if [ -z "$NAT_INDEX" ]; then
+      kill -0 "$pid" 2>/dev/null || break
+    fi
     sleep 0.2
   done
-  if ! kill -0 "$pid" 2>/dev/null; then
+  if [ -n "$NAT_INDEX" ]; then
+    pid=$(session_leader_pid || true)
+  fi
+  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
     tail -n 30 "$INST/log/session.log" >&2 || true
     die "the sandboxed XFCE session exited"
   fi
@@ -332,6 +343,17 @@ stop_clipboard_bridge() {
   rm -f "$f"
 }
 
+session_leader_pid() {
+  local p
+  for p in $(pgrep -f "$INST/settings.json"); do
+    if [ "$(ps -o pgid= -p "$p" | tr -d " ")" = "$p" ]; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
 cmd_start() {
   is_running && die "instance '$INSTANCE' is already running on :$(sed -n 's/^STATE_DISPLAY=//p' "$STATE")"
   discard_stale
@@ -351,7 +373,13 @@ cmd_start() {
   xpid=$(start_xephyr "$disp")
   XEPHYR_STARTED="$xpid"
   trap 'if [ -n "${XEPHYR_STARTED:-}" ]; then kill -TERM -- "-$XEPHYR_STARTED" 2>/dev/null || true; fi' EXIT
+  if [ -n "$NAT_INDEX" ]; then
+    sudo -n "$ROOT/bin/srt-nat" apply >/dev/null
+  fi
   spid=$(start_session "$disp")
+  if [ -n "$NAT_INDEX" ]; then
+    spid=$(session_leader_pid)
+  fi
   trap - EXIT
   XEPHYR_STARTED=""
   start_clipboard_bridge "$disp"
@@ -430,7 +458,7 @@ cmd_run() {
   cd "$INST"
   local env_args=()
   while IFS= read -r line; do env_args+=("$line"); done < <(sandbox_env)
-  exec env -i "${env_args[@]}" "$SRT_BIN" --settings "$INST/settings.json" -- /usr/bin/env "TMPDIR=$INST/tmp" bash -c 'source "$0"; sandbox_local_proxy; exec "$@"' "$ROOT/lib/sandbox-proxy.sh" "${args[@]}"
+  exec "${NS_PREFIX[@]}" env -i "${env_args[@]}" "$SRT_BIN" --settings "$INST/settings.json" -- /usr/bin/env "TMPDIR=$INST/tmp" bash -c 'source "$0"; sandbox_local_proxy; exec "$@"' "$ROOT/lib/sandbox-proxy.sh" "${args[@]}"
 }
 
 cmd_shell() {

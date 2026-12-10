@@ -22,7 +22,7 @@ PATH and cache environment the dev containers used to have.
 - `lib/session-inside.sh` starts a private D-Bus, exports `SANDBOX_RUNTIME=1`,
   sources `lib/sandbox-proxy.sh` (starts the forwarder on 127.0.0.1:3129), and
   then runs `xfce4-session`.
-- Per-instance default network mode: `config/instances.conf` (`desk1 direct`).
+- Per-instance default network mode: `config/instances.conf` (`desk1 direct`, `nat1 nat 1`). A `nat` instance runs inside netns `srt-<name>`; `bin/srt-nat apply` (sudo) builds the namespaces, veths and the `inet srt_nat` nftables table, and the launcher runs it before a nat start.
 - Network: proxied by default (`--unshare-net` plus the srt proxy); `--direct-network`
   shares the host network (`SRT_DIRECT_NETWORK=1`, no proxy); `--restricted-network`
   is the proxied allowlist. The mode is written to `state.env`.
