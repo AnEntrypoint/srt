@@ -10,7 +10,7 @@ ALLOW_DOMAINS=${SRT_DESKTOP_ALLOW_DOMAINS:-}
 DEV_SHARE=${SRT_DESKTOP_DEV_SHARE:-1}
 DEV_HOME=${SRT_DESKTOP_DEV_HOME:-}
 OPEN_NETWORK=${SRT_DESKTOP_OPEN_NETWORK:-1}
-DIRECT_NETWORK=${SRT_DESKTOP_DIRECT_NETWORK:-0}
+DIRECT_NETWORK=${SRT_DESKTOP_DIRECT_NETWORK:-}
 STATE_ROOT=${SRT_DESKTOP_STATE_DIR:-/data/cache/srt-desktop/instances}
 if [ -x /data/cache/srt-runtime/node_modules/.bin/srt ]; then
   SRT_BIN=${SRT_BIN:-/data/cache/srt-runtime/node_modules/.bin/srt}
@@ -76,8 +76,11 @@ DISPLAY_NUM=${DISPLAY_NUM#:}
 
 INST="$STATE_ROOT/$INSTANCE"
 STATE="$INST/state.env"
+if [ -z "$DIRECT_NETWORK" ]; then
+  DIRECT_NETWORK=$(awk -v n="$INSTANCE" '$1==n {print ($2=="direct") ? 1 : 0; found=1} END {if (!found) print 0}' "$ROOT/config/instances.conf" 2>/dev/null || echo 0)
+fi
 if [ -n "$DEV_HOME" ]; then
-  case "$DEV_HOME" in
+case "$DEV_HOME" in
     dev1|dev2|dev3|dev4) ;;
     *) die "--dev-home takes dev1, dev2, dev3 or dev4" ;;
   esac

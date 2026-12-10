@@ -43,8 +43,9 @@ Options: `--instance NAME`, `--display N`, `--size 1920x1080`,
 
 The network mode is saved in `state.env` when the instance starts, and `run` reads
 it from there, so commands run through `run` see the same network as the session.
-Restarting with a different mode needs the option or `SRT_DESKTOP_DIRECT_NETWORK`
-set again on the restart.
+A start without a mode option or `SRT_DESKTOP_DIRECT_NETWORK` uses the instance's default
+from `config/instances.conf` (`desk1 direct`; every other instance is proxied). Passing an
+option or the variable overrides it for that start.
 
 ## Several desktops
 
@@ -90,6 +91,7 @@ install -m 0755 desktop/srt-desktop.desktop ~/.local/share/applications/srt-desk
 - Instances live in `/data/cache/srt-desktop/instances/<name>` (override with
   `SRT_DESKTOP_STATE_DIR`): `home`, `tmp`, `run`, `xauth`, generated
   `settings.json`, `log`, and `state.env`.
+- `config/instances.conf` sets each instance's default network mode.
 - Logs in `log/`: `session.log` (XFCE), `xephyr.log`, and `clipboard.log` (the bridge).
 - On first start the instance home is copied from
   `/data/sandboxes/shared-home`, then given the standard XDG folders and the
@@ -173,7 +175,7 @@ they exist. Device access uses the host's per-user ACL on the render nodes.
 - NVIDIA: `nvidia-smi` reports the RTX 3060 Laptop GPU. Vulkan sees it when a
   process sets `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json`.
 
-Chrome is launched through `/data/cache/bin/gpu-chrome` (outside this repo). The
+Chrome is launched through `lib/gpu-chrome`, which `/data/cache/bin/gpu-chrome` links to. The
 session exports `SANDBOX_RUNTIME=1`, and the wrapper then adds `--no-sandbox`
 (the nested server has no user namespaces for Chrome's sandbox),
 `--disable-vulkan-surface` and `--disable-dev-shm-usage`, plus the proxy flags

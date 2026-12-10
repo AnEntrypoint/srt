@@ -1,0 +1,37 @@
+#!/bin/sh
+BIN=${GPU_CHROME_BIN:-}
+if [ -z "$BIN" ]; then
+    for c in /opt/google/chrome/chrome /usr/bin/chromium /usr/bin/chromium-browser; do
+        if [ -x "$c" ]; then BIN=$c; break; fi
+    done
+fi
+[ -n "$BIN" ] || { echo "gpu-chrome: no Chrome binary found" >&2; exit 127; }
+ICD=${GPU_CHROME_ICD:-/usr/share/vulkan/icd.d/radeon_icd.json}
+[ -e "$ICD" ] || ICD=/usr/share/vulkan/icd.d/nvidia_icd.json
+FEAT=Vulkan
+n=$#; i=0
+while [ $i -lt $n ]; do
+    a=$1; shift; i=$((i+1))
+    case "$a" in
+        --use-angle=*|--use-gl=*|--enable-unsafe-swiftshader|--use-vulkan=swiftshader|--use-webgpu-adapter=swiftshader) ;;
+        --enable-features=*) FEAT="$FEAT,${a#--enable-features=}" ;;
+        *) set -- "$@" "$a" ;;
+    esac
+done
+export VK_ICD_FILENAMES=$ICD
+SANDBOX_ARGS=
+if [ "${SANDBOX_RUNTIME:-}" = "1" ]; then
+    SANDBOX_ARGS="--no-sandbox --disable-vulkan-surface --disable-dev-shm-usage"
+fi
+PROXY_ARGS=
+if [ "${HTTP_PROXY:-}" = "http://127.0.0.1:3129" ]; then
+    PROXY_ARGS="--proxy-server=http://127.0.0.1:3129 --proxy-bypass-list=<-loopback>"
+fi
+ANGLE=--use-angle=vulkan
+case "$ICD" in
+    *nvidia*)
+        export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
+        ANGLE=--use-angle=default
+        ;;
+esac
+exec "$BIN" --use-vulkan=native $ANGLE --enable-unsafe-webgpu --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-features="$FEAT" $SANDBOX_ARGS $PROXY_ARGS "$@"

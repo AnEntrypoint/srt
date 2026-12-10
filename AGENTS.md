@@ -22,14 +22,14 @@ PATH and cache environment the dev containers used to have.
 - `lib/session-inside.sh` starts a private D-Bus, exports `SANDBOX_RUNTIME=1`,
   sources `lib/sandbox-proxy.sh` (starts the forwarder on 127.0.0.1:3129), and
   then runs `xfce4-session`.
+- Per-instance default network mode: `config/instances.conf` (`desk1 direct`).
 - Network: proxied by default (`--unshare-net` plus the srt proxy); `--direct-network`
   shares the host network (`SRT_DIRECT_NETWORK=1`, no proxy); `--restricted-network`
   is the proxied allowlist. The mode is written to `state.env`.
 - GPU: `lib/apply-srt-patches.mjs` binds `/dev/dri`, `/dev/kfd` and the NVIDIA
   nodes after `--dev`; `VK_ICD_FILENAMES` defaults to AMD in `lib/dev-env.sh`.
 - Chrome must keep `--disable-vulkan-surface` and `--no-sandbox` inside the nested
-  display. `/data/cache/bin/gpu-chrome` adds both when `SANDBOX_RUNTIME=1`
-  (outside this repo; the session exports it).
+  display. `lib/gpu-chrome` adds both when `SANDBOX_RUNTIME=1`; `/data/cache/bin/gpu-chrome` links to it.
 - `lib/chrome-inside.sh` is the menu Chrome entry point; `lib/proxy-auth-forwarder.py`
   injects srt's Proxy-Authorization and serves loopback targets directly.
 - `lib/clipboard-bridge.sh` bridges CLIPBOARD and PRIMARY text between `:0` and the
