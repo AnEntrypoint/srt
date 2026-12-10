@@ -172,6 +172,11 @@ prepare() {
 }
 
 seed_home() {
+  local mimeapps="$HOMEDIR/.config/mimeapps.list"
+  mkdir -p "$HOMEDIR/.config"
+  if [ -f "$mimeapps" ]; then
+    sed -i 's/=firefox\.desktop/=google-chrome.desktop/g' "$mimeapps"
+  fi
   [ -n "$DEV_HOME" ] && return 0
   local template=/data/sandboxes/shared-home d xfconf bg
   if [ ! -e "$HOMEDIR.seeded" ] || [ ! -e "$HOMEDIR/.profile" ]; then
