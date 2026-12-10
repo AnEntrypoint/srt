@@ -195,8 +195,8 @@ fixes compositing while WebGPU still uses the GPU.
 
 `lib/clipboard-bridge.sh` runs on the host, outside the sandbox. It polls the
 host display (`:0`) and the nested display about every 0.7 seconds and copies
-text between the CLIPBOARD and PRIMARY selections. It starts with the instance
-and stops with it. Only text is bridged; images and rich formats are not.
+text and PNG images between the CLIPBOARD and PRIMARY selections. It compares content hashes, so it copies images byte for byte. It starts with the instance
+and stops with it. Text and PNG images are bridged; other formats are not.
 
 ## Audio
 
