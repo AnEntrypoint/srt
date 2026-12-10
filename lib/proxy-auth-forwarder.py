@@ -71,7 +71,43 @@ def open_upstream(payload, attempts=4):
     raise last
 
 
+def loopback_target(request_line):
+    parts = request_line.split(b" ")
+    if len(parts) < 2:
+        return None
+    method = parts[0].upper()
+    target = parts[1].decode("latin-1")
+    if method == b"CONNECT":
+        authority = target
+    else:
+        authority = urllib.parse.urlsplit(target).netloc
+    if not authority:
+        return None
+    host, sep, port = authority.rpartition(":")
+    if not sep:
+        host, port = authority, "80"
+    host = host.strip("[]")
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost"):
+        return host, int(port)
+    return None
+
+
 class Handler(socketserver.BaseRequestHandler):
+    def serve_direct(self, target, request_line, buf, rest):
+        upstream = socket.create_connection(target, timeout=30)
+        upstream.settimeout(120)
+        if request_line.split(b" ", 1)[0].upper() == b"CONNECT":
+            self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            if rest:
+                upstream.sendall(rest)
+        else:
+            upstream.sendall(buf)
+        back = threading.Thread(target=pump, args=(upstream, self.request), daemon=True)
+        back.start()
+        pump(self.request, upstream)
+        back.join(timeout=120)
+        upstream.close()
+
     def handle(self):
         try:
             self.run_tunnel()
@@ -92,6 +128,10 @@ class Handler(socketserver.BaseRequestHandler):
         head, rest = buf.split(b"\r\n\r\n", 1)
         lines = head.split(b"\r\n")
         request_line = lines[0]
+        loop = loopback_target(request_line)
+        if loop is not None:
+            self.serve_direct(loop, request_line, buf, rest)
+            return
         method = request_line.split(b" ", 1)[0].upper()
         headers = [
             line
