@@ -372,6 +372,7 @@ cmd_start() {
   local xpid spid
   xpid=$(start_xephyr "$disp")
   XEPHYR_STARTED="$xpid"
+  XAUTHORITY="$INST/xauth" DISPLAY=":$disp" xhost +si:localuser:dev >/dev/null 2>&1 || true
   trap 'if [ -n "${XEPHYR_STARTED:-}" ]; then kill -TERM -- "-$XEPHYR_STARTED" 2>/dev/null || true; fi' EXIT
   if [ -n "$NAT_INDEX" ]; then
     sudo -n "$ROOT/bin/srt-nat" apply >/dev/null
