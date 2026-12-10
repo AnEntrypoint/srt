@@ -44,8 +44,8 @@ options:
   --allow-domains LIST  comma-separated network allowlist
   --dev-home NAME       use dev1..dev4 container home as HOME
   --no-dev-share        skip the shared dev caches and path aliases
-  --direct-network      share the host network with no proxy (default)
-  --proxied-network     route all traffic through the srt filtering proxy
+  --direct-network      share the host network with no proxy (wlp4s0 visible)
+  --proxied-network     route all traffic through the srt filtering proxy (default)
   --restricted-network  only allow --allow-domains hosts (no open internet)
   --                    end options; the rest is the command for run
 EOF
@@ -112,6 +112,8 @@ read_state() {
   STATE_HOST_DISPLAY=$(sed -n 's/^STATE_HOST_DISPLAY=//p' "$STATE")
   STATE_HOMEDIR=$(sed -n 's/^STATE_HOMEDIR=//p' "$STATE")
   STATE_SESSION_HOME=$(sed -n 's/^STATE_SESSION_HOME=//p' "$STATE")
+  STATE_DIRECT_NETWORK=$(sed -n 's/^STATE_DIRECT_NETWORK=//p' "$STATE")
+  DIRECT_NETWORK=${STATE_DIRECT_NETWORK:-$DIRECT_NETWORK}
 }
 
 pick_display() {
@@ -350,8 +352,8 @@ cmd_start() {
   trap - EXIT
   XEPHYR_STARTED=""
   start_clipboard_bridge "$disp"
-  printf 'STATE_INSTANCE=%s\nSTATE_DISPLAY=%s\nSTATE_SESSION_PGID=%s\nSTATE_XEPHYR_PGID=%s\nSTATE_HOST_DISPLAY=%s\nSTATE_HOMEDIR=%s\nSTATE_SESSION_HOME=%s\nSTATE_STARTED_AT=%s\n' \
-    "$INSTANCE" "$disp" "$spid" "$xpid" "$HOST_DISPLAY" "$HOMEDIR" "$SESSION_HOME" "$(date -Is)" > "$STATE"
+  printf 'STATE_INSTANCE=%s\nSTATE_DISPLAY=%s\nSTATE_SESSION_PGID=%s\nSTATE_XEPHYR_PGID=%s\nSTATE_HOST_DISPLAY=%s\nSTATE_HOMEDIR=%s\nSTATE_SESSION_HOME=%s\nSTATE_DIRECT_NETWORK=%s\nSTATE_STARTED_AT=%s\n' \
+    "$INSTANCE" "$disp" "$spid" "$xpid" "$HOST_DISPLAY" "$HOMEDIR" "$SESSION_HOME" "$DIRECT_NETWORK" "$(date -Is)" > "$STATE"
   printf 'started instance %s\n  nested display :%s (window on %s)\n  home           %s\n  instance dir   %s\n  logs           %s/log\n' \
     "$INSTANCE" "$disp" "$HOST_DISPLAY" "$SESSION_HOME" "$INST" "$INST"
 }

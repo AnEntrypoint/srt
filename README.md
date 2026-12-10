@@ -2,19 +2,22 @@
 
 A nested XFCE desktop on a private Xephyr display, with the whole session
 wrapped by [Anthropic Sandbox Runtime](https://github.com/anthropics/sandbox-runtime)
-(bubblewrap + network namespace on Linux).
+(bubblewrap plus a network namespace on Linux).
 
 Rendered write-up: <https://anentrypoint.github.io/srt/>
 
-The session starts with the same home layout as a dev1-4 container: XDG
+The session has the home layout the dev1-4 containers used to have: XDG
 folders, `.claude`, `.claude-auth`, `.claude-state`, `.claude.json`, `.gm-tools`,
 `.gmnew`, `.android`, `.config/gh`, and the same PATH and cache environment.
-It uses `HOME=/config` and `/workspace` exactly like the containers do.
+It uses `HOME=/config` and `/workspace`. The dev containers themselves have been
+removed; their shared caches and the `~/.claude` share remain.
 
 ## Requirements
 
 - `bubblewrap`, `socat`, `ripgrep`, `xauth`, `python3`
-- `Xephyr`, `xfce4-session`, `xterm`, `xwd`, `netpbm` (screenshots)
+- `Xephyr`, `xfce4-session`, `xterm`, `xwd`, `netpbm` (screenshots), `xclip` (clipboard bridge)
+- A PipeWire or PulseAudio server on the host, exposing `/run/user/<uid>/pulse/native`
+  and `pipewire-0`, for sound
 - Node 22.12+, with `@anthropic-ai/sandbox-runtime` installed outside the
   writable project tree. The launcher prefers
   `/data/cache/srt-runtime/node_modules/.bin/srt` and falls back to this
@@ -30,14 +33,18 @@ bin/srt-desktop start
 bin/srt-desktop status
 bin/srt-desktop shell
 bin/srt-desktop run -- xterm -e 'ls /config'
-bin/srt-desktop run -- lib/chrome-inside.sh about:blank
 bin/srt-desktop screenshot /tmp/desktop.png
 bin/srt-desktop stop
 ```
 
 Options: `--instance NAME`, `--display N`, `--size 1920x1080`,
-`--allow-domains a.example,b.example`, `--dev-home dev1..dev4`,
-`--no-dev-share`.
+`--allow-domains a.example,b.example`, `--direct-network`, `--proxied-network`
+(the default), `--restricted-network`, `--dev-home dev1..dev4`, `--no-dev-share`.
+
+The network mode is saved in `state.env` when the instance starts, and `run` reads
+it from there, so commands run through `run` see the same network as the session.
+Restarting with a different mode needs the option or `SRT_DESKTOP_DIRECT_NETWORK`
+set again on the restart.
 
 ## Desktop shortcut
 
@@ -54,14 +61,15 @@ install -m 0755 desktop/srt-desktop.desktop ~/.local/share/applications/srt-desk
 - Instances live in `/data/cache/srt-desktop/instances/<name>` (override with
   `SRT_DESKTOP_STATE_DIR`): `home`, `tmp`, `run`, `xauth`, generated
   `settings.json`, `log`, and `state.env`.
+- Logs in `log/`: `session.log` (XFCE), `xephyr.log`, and `clipboard.log` (the bridge).
 - On first start the instance home is copied from
   `/data/sandboxes/shared-home`, then given the standard XDG folders and the
-  same dotfile links a dev1-4 container gets. The XFCE background uses the
-  dev palette colour for the instance name.
+  same dotfile links a dev container had. The XFCE background uses the dev
+  palette colour for the instance name.
 - `/config` points at the session home and `/workspace` at `/data/workspace`,
   both created with `sudo -n ln -sfn`; `/config` is removed on stop.
-- `--dev-home devN` uses `/data/sandboxes/devN/home` directly, so the sandbox
-  and that container share one home. Do not run both at once.
+- `--dev-home devN` points at `/data/sandboxes/devN/home`. Those homes were
+  cleared when the containers were removed, so the option now gives an empty home.
 
 ## Sandbox
 
@@ -70,72 +78,112 @@ inherit the sandbox.
 
 - Reads denied: host home (except the shared `.claude`), the host
   `$XDG_RUNTIME_DIR`, `/run/dbus`, and `/tmp` (only the nested X socket is
-  bound back).
-- Writes allowed: the session home and `tmp`/`run`, plus the dev caches the
-  containers share: `/data/projects`, `/data/workspace`, `/data/sandboxes/dev*`,
+  bound back). The host PipeWire and Pulse sockets are re-allowed for audio.
+- Writes allowed: the session home and `tmp`/`run`, plus the shared caches:
+  `/data/projects`, `/data/workspace`, `/data/sandboxes/dev*` (creds only now),
   `/data/cache/{bin,node,npm-global,usrlocal,venvs,pyuser,go,cargo,rustup,uv,
   pip,pipx,huggingface,ms-playwright,torch*,claude-auth,claude-state,gm,...}`,
   and the host `~/.claude`.
 - Protected: `/data/workspace/srt` and `/data/cache/srt-runtime` are
   `denyWrite`, so the sandbox cannot rewrite the launcher or its runtime.
-- Network is open by default: the generated settings put `*` in
-  `network.allowedDomains`, so any hostname is reachable through the srt proxy.
-  The proxy still refuses hostnames that resolve to loopback, link-local,
-  multicast, cloud-metadata endpoints, this host's own addresses, and the
-  private ranges listed in `deniedResolvedAddresses`. An IP literal is never
-  covered by `*`; `127.0.0.1:3001` to `:3004` are listed explicitly when dev
-  sharing is on, so the dev container web desktops stay reachable.
-  `--restricted-network` switches back to allowlist-only, and `--allow-domains`
-  adds names in either mode.
-- The `*` allow entry and the GPU binds are local additions to srt, applied
-  by `lib/apply-srt-patches.mjs` to the runtime and the project copy at every
-  start. It is why `allowedDomains` accepts `*`, why `*` does not match IP
-  literals, and why `/dev/dri` and `/dev/kfd` appear inside the sandbox.
-- `network.allowAllUnixSockets` is on because X11 and D-Bus are unix sockets
-  and Linux `srt` cannot allowlist them by path. Docker's socket is therefore
-  reachable, matching the dev machines; treat the sandbox as a dev environment,
-  not as a boundary from trusted host services.
+- `network.allowAllUnixSockets` is on because X11, D-Bus and PipeWire are unix
+  sockets and Linux `srt` cannot allowlist them by path. Docker's socket is
+  therefore reachable; treat the sandbox as a dev environment, not as a boundary
+  from trusted host services.
+
+## Network modes
+
+Three modes, chosen per instance:
+
+- **Proxied (default).** `--unshare-net` gives the sandbox its own network
+  namespace, and all traffic goes through the srt filtering proxy. The proxy
+  allows hostnames (the generated settings put `*` in `network.allowedDomains`)
+  and refuses hostnames that resolve to loopback, link-local, multicast,
+  cloud-metadata endpoints, this host's own addresses, and the ranges in
+  `deniedResolvedAddresses`. IP literals are never covered by `*`;
+  `127.0.0.1:3001` to `:3004` are listed explicitly when dev sharing is on.
+- **Direct (`--direct-network`).** No network namespace and no proxy: the
+  sandbox shares the host network, so `wlp4s0` and the LAN are visible. Nothing
+  filters traffic in this mode. `lib/apply-srt-patches.mjs` makes srt skip its
+  network restriction and proxy when `SRT_DIRECT_NETWORK=1`.
+- **Restricted (`--restricted-network`).** Proxied, with the allowlist only
+  (`--allow-domains` adds names).
+
+The srt copy is patched locally (`lib/apply-srt-patches.mjs`, idempotent, applied
+at every start to the runtime and the project copy): `*` accepted in
+`allowedDomains`, GPU device binds, the direct-mode switch, and the proxy's
+resolver guard, which prefers IPv4 because this host's IPv6 is unreachable.
+
+## Proxy forwarder
+
+srt's proxy needs `Proxy-Authorization: Basic ...`, and Chrome cannot send that
+without a dialog, so the session runs `lib/proxy-auth-forwarder.py` on
+`127.0.0.1:3129` inside the sandbox. It is started by `lib/sandbox-proxy.sh`,
+which is sourced by `lib/session-inside.sh` and by `bin/srt-desktop run`.
+
+- The session and `run` commands get `HTTP_PROXY`, `HTTPS_PROXY` and the lower-case
+  forms set to `http://127.0.0.1:3129`, which needs no credentials. curl, gh and
+  other tools use it directly.
+- Loopback targets (`localhost`, `127.0.0.1`, `::1`, `*.localhost`) are connected
+  to directly inside the sandbox instead of going upstream, which srt would
+  refuse.
+- An upstream dial is retried up to four times when the proxy answers 502 or
+  closes early.
+- Direct mode sets no proxy variables at all.
 
 ## GPU and WebGPU
 
 The sandbox starts with `--dev /dev`, which hides the host's GPU nodes. The
-runtime patch in `lib/apply-srt-patches.mjs` adds `--dev-bind /dev/dri /dev/dri`
-and `--dev-bind /dev/kfd /dev/kfd` after `--dev`, so Vulkan and WebGPU see the
-host GPU. Device access uses the host's per-user ACL on the render nodes, so no
-supplementary `render` group mapping is needed.
+runtime patch adds `--dev-bind` for `/dev/dri`, `/dev/kfd`, and the NVIDIA nodes
+(`/dev/nvidiactl`, `/dev/nvidia-uvm`, `/dev/nvidia-uvm-tools`,
+`/dev/nvidia-modeset`, `/dev/nvidia0`, `/dev/nvidia1`, `/dev/nvidia-caps`) when
+they exist. Device access uses the host's per-user ACL on the render nodes.
 
-Chrome runs through `lib/chrome-inside.sh`, which launches
-`/opt/google/chrome/chrome` with `--enable-unsafe-webgpu
---enable-features=Vulkan --use-angle=vulkan --use-vulkan=native
---ignore-gpu-blocklist --disable-vulkan-surface`.
+- AMD: Vulkan and WebGPU use the Radeon 680M through the default ICD in
+  `lib/dev-env.sh`. `navigator.gpu.requestAdapter()` reports `vendor=amd arch=rdna-2`.
+- NVIDIA: `nvidia-smi` reports the RTX 3060 Laptop GPU. Vulkan sees it when a
+  process sets `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json`.
+
+Chrome is launched through `/data/cache/bin/gpu-chrome` (outside this repo). The
+session exports `SANDBOX_RUNTIME=1`, and the wrapper then adds `--no-sandbox`
+(the nested server has no user namespaces for Chrome's sandbox),
+`--disable-vulkan-surface` and `--disable-dev-shm-usage`, plus the proxy flags
+when `HTTP_PROXY` is the forwarder.
 
 `--disable-vulkan-surface` matters: Xephyr has GLX (llvmpipe) but no DRI3, so
 Mesa refuses Vulkan presentation ("No DRI3 support detected - required for
 presentation"). With Vulkan presentation enabled, Chrome's Skia/SharedImage
-context creation fails and the window is blank. Forcing an offscreen Vulkan
-surface fixes compositing while WebGPU still uses the AMD RADV device:
-`navigator.gpu.requestAdapter()` reports `vendor=amd arch=rdna-2`, and the
-WebGPU "Hello Triangle" sample renders. `vulkaninfo --summary` inside the
-sandbox reports the AMD Radeon 680M (RADV REMBRANDT).
+context creation fails and the window renders grey or blank. Offscreen Vulkan
+fixes compositing while WebGPU still uses the GPU.
 
-## Chrome and the proxy
-
-`srt` exposes its filtering proxy at `localhost:3128` and requires
-`Proxy-Authorization: Basic ...` on every request. Chrome cannot prompt for
-that without a dialog, and it ignores credentials in `--proxy-server`.
-
-`lib/chrome-inside.sh` therefore starts `lib/proxy-auth-forwarder.py` on
-`127.0.0.1:3129` inside the sandbox: a no-auth local proxy that parses the
-sandboxed `HTTP_PROXY` URL, injects the Basic header, and relays both
-`CONNECT` tunnels and plain HTTP. Chrome is launched with
-`--proxy-server=http://127.0.0.1:3129 --proxy-bypass-list=<-loopback>` and its
-proxy environment variables cleared. The sandbox's
+`lib/chrome-inside.sh` is the menu Chrome entry point. The sandbox's
 `~/.local/share/applications/google-chrome.desktop` (and
-`com.google.Chrome.desktop`) are rewritten to call this wrapper, so menu
-launches take the same path.
+`com.google.Chrome.desktop`) call it, and it adds `--no-sandbox`,
+`--disable-vulkan-surface` and `--proxy-server=http://127.0.0.1:3129` with
+`--proxy-bypass-list=<-loopback>`.
 
-Curl and other tools that honour `HTTP_PROXY` continue to use the
-authenticated proxy directly.
+## Clipboard
+
+`lib/clipboard-bridge.sh` runs on the host, outside the sandbox. It polls the
+host display (`:0`) and the nested display about every 0.7 seconds and copies
+text between the CLIPBOARD and PRIMARY selections. It starts with the instance
+and stops with it. Only text is bridged; images and rich formats are not.
+
+## Audio
+
+The sandbox reaches the host's PipeWire server through the re-allowed
+`/run/user/<uid>/pipewire-0` and `pulse/native` sockets. The session and `run`
+set `PULSE_SERVER=unix:/run/user/<uid>/pulse/native` and
+`PIPEWIRE_RUNTIME_DIR`, so `wpctl`, `pw-play` and Chrome's audio output use the
+host's default sink.
+
+## GitHub CLI
+
+The session's `gh` is run through `lib/shim/gh`, which is first on `PATH`. The
+shim rewrites a `localhost` proxy host to `127.0.0.1` before running
+`/usr/bin/gh`, because the sandbox's `/etc/hosts` is empty and the static Go
+binary cannot resolve `localhost`. The login comes from the seeded
+`~/.config/gh/hosts.yml`, which matches the dev containers' token.
 
 ## Screen locking
 
@@ -153,15 +201,8 @@ bin/srt-desktop run --instance test -- xfce4-screensaver-command -d
 
 ## Notes
 
-- Chrome started by other tools inside the session goes through the host
-  `gpu-chrome` wrapper, which adds `--disable-vulkan-surface` and
-  `--disable-dev-shm-usage` when `SANDBOX_RUNTIME=1`, so agent-driven Chrome
-  windows render instead of going blank on Xephyr.
 - The session's D-Bus daemon uses a private config with AppArmor mediation
   disabled; libdbus otherwise fails on the read-only `/sys` inside the sandbox.
-- Chrome runs through `lib/chrome-inside.sh` (adds `--no-sandbox` and
-  `--disable-dev-shm-usage`; the nested server has no user namespaces to give
-  it a sandbox).
 - `srt` overrides `TMPDIR` inside the sandbox. The launcher re-exports a
   writable one, which Chrome's process singleton and GTK need.
-- Screenshots use `xwd` plus `xwdtopnm | pnmtopng`; Pillow is the fallback.
+- Screenshots use `xwd` plus `xwdtopnm | pnmtopng`.

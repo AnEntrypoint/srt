@@ -1,13 +1,14 @@
 # Agents
 
 Read README.md first. This project runs an XFCE session on a private Xephyr
-display inside `@anthropic-ai/sandbox-runtime`, with the same home layout,
-paths, PATH and cache environment as the dev1-4 containers.
+display inside `@anthropic-ai/sandbox-runtime`, with the home layout, paths,
+PATH and cache environment the dev containers used to have.
 
 ## Commands
 
 - `bin/srt-desktop start|stop|restart|status|shell|run|screenshot|logs`
-- `bin/srt-desktop run -- <cmd>` runs one command in the running sandbox.
+- `bin/srt-desktop run -- <cmd>` runs one command in the running sandbox, in
+  the same network mode as the session (saved in `state.env`).
 - The launcher prefers `/data/cache/srt-runtime/node_modules/.bin/srt`.
 
 ## Layout
@@ -18,29 +19,30 @@ paths, PATH and cache environment as the dev1-4 containers.
 - Session home is seeded from `/data/sandboxes/shared-home` on first start;
   `/config` and `/workspace` are host symlinks to the session home and
   `/data/workspace`.
-- `lib/session-inside.sh` starts a private D-Bus and then `xfce4-session`.
-- GPU access is provided by the runtime patch in `lib/apply-srt-patches.mjs`
-  (`--dev-bind /dev/dri` and `/dev/kfd` after `--dev`); `VK_ICD_FILENAMES` is
-  exported in `lib/dev-env.sh`.
-- Chrome must keep `--disable-vulkan-surface`: Xephyr has no DRI3, and Vulkan
-  presentation makes Skia/SharedImage fail (blank window). Offscreen Vulkan
-  keeps hardware WebGPU while fixing compositing.
-- Network is open by default (allowedDomains `*`) while loopback/link-local/
-  metadata/private resolved addresses stay blocked; `--restricted-network`
-  restores the allowlist. `lib/apply-srt-patches.mjs` patches both srt
-  copies on every start and must stay idempotent.
-- `lib/chrome-inside.sh` is the Chrome entry point for the nested display; it
-  starts `lib/proxy-auth-forwarder.py` on 127.0.0.1:3129 to inject srt's
-  Proxy-Authorization, because Chrome cannot use the authenticated
-  `localhost:3128` proxy directly.
-- Menu Chrome entries are overridden under
-  `/config/.local/share/applications` to call that wrapper.
+- `lib/session-inside.sh` starts a private D-Bus, exports `SANDBOX_RUNTIME=1`,
+  sources `lib/sandbox-proxy.sh` (starts the forwarder on 127.0.0.1:3129), and
+  then runs `xfce4-session`.
+- Network: proxied by default (`--unshare-net` plus the srt proxy); `--direct-network`
+  shares the host network (`SRT_DIRECT_NETWORK=1`, no proxy); `--restricted-network`
+  is the proxied allowlist. The mode is written to `state.env`.
+- GPU: `lib/apply-srt-patches.mjs` binds `/dev/dri`, `/dev/kfd` and the NVIDIA
+  nodes after `--dev`; `VK_ICD_FILENAMES` defaults to AMD in `lib/dev-env.sh`.
+- Chrome must keep `--disable-vulkan-surface` and `--no-sandbox` inside the nested
+  display. `/data/cache/bin/gpu-chrome` adds both when `SANDBOX_RUNTIME=1`
+  (outside this repo; the session exports it).
+- `lib/chrome-inside.sh` is the menu Chrome entry point; `lib/proxy-auth-forwarder.py`
+  injects srt's Proxy-Authorization and serves loopback targets directly.
+- `lib/clipboard-bridge.sh` bridges CLIPBOARD and PRIMARY text between `:0` and the
+  nested display; it logs to `instances/<name>/log/clipboard.log`.
+- `lib/shim/gh` is first on PATH and rewrites a localhost proxy host to 127.0.0.1.
+- `lib/apply-srt-patches.mjs` patches both srt copies on every start and must
+  stay idempotent. Its markers must match text that the patch itself inserts.
 
 ## Invariants
 
 - No comments in code; make behavior self-explanatory.
-- Do not install desktop shortcuts: the desktop mirrors the dev1-4 home
-  template, whose Desktop folder is empty.
+- The only desktop shortcut installed is `srt-desktop` (`desktop/srt-desktop.desktop`).
+  The other Desktop entries come from the seeded home.
 - Change the template or `lib/make-settings.mjs` for sandbox policy, never a
   generated `settings.json`.
 - Keep the launcher and the sandbox runtime outside every writable share.

@@ -108,7 +108,7 @@
   <div class="wrap">
     <div class="brand">AnEntrypoint / srt</div>
     <h1>A sandboxed XFCE desktop on a private Xephyr display</h1>
-    <p class="lede">An XFCE session — window manager, panel, desktop, D-Bus, and Chrome — runs inside <a href="https://github.com/anthropics/sandbox-runtime">Anthropic Sandbox Runtime</a> on a nested X server. The host only sees one window, and the session gets the same home layout, paths, caches, internet, and GPU as a dev container.</p>
+    <p class="lede">An XFCE session — window manager, panel, desktop, D-Bus, and Chrome — runs inside <a href="https://github.com/anthropics/sandbox-runtime">Anthropic Sandbox Runtime</a> on a nested X server. The host only sees one window, and the session gets the home layout, paths, caches, internet, GPU, clipboard and audio of the dev containers it replaced.</p>
     <div class="actions">
       <a class="button" href="#quickstart">Quick start</a>
       <a class="button ghost" href="https://github.com/AnEntrypoint/srt">Source on GitHub</a>
@@ -121,7 +121,7 @@
     <div class="wrap">
       <h2><span class="num">01</span> What it is</h2>
       <p>Xephyr is a nested X server: a normal window on the host display that contains its own X screen. The whole desktop session is started on that display, and the entire process tree is wrapped by <code>srt</code>, which uses bubblewrap on Linux for filesystem and network isolation.</p>
-      <p>The result is a desktop that looks and behaves like the dev1–dev4 containers: <code>HOME=/config</code>, <code>/workspace</code>, the shared toolchain caches, Claude and Chrome, plus a real GPU-backed WebGPU adapter. The host home, host session bus, and host temp files are hidden.</p>
+      <p>The result is a desktop that looks and behaves like the dev containers it replaced: <code>HOME=/config</code>, <code>/workspace</code>, the shared toolchain caches, Claude and Chrome, plus a real GPU-backed WebGPU adapter. The host home, host session bus, and host temp files are hidden.</p>
       <figure>
         <img src="assets/desktop.png" alt="The nested XFCE desktop: solid blue background, Home, File System and Trash icons, and the XFCE panel.">
         <figcaption>The nested desktop on display <code>:1</code>. The host sees this as a single 1440×900 Xephyr window.</figcaption>
@@ -132,7 +132,7 @@
   <section id="architecture">
     <div class="wrap">
       <h2><span class="num">02</span> Architecture</h2>
-      <p>Xephyr draws on the host X server and serves a private display. Inside the bubblewrap sandbox, XFCE and Chrome share a private D-Bus and talk to Xephyr over the nested X socket. Network traffic goes through the srt proxy; Chrome gets a credential-injecting bridge; GPU access comes from the host render node.</p>
+      <p>Xephyr draws on the host X server and serves a private display. Inside the bubblewrap sandbox, XFCE and Chrome share a private D-Bus and talk to Xephyr over the nested X socket. Network traffic goes through the srt proxy by default, or straight to the host network with <code>--direct-network</code>; the session's tools and Chrome reach the proxy through a credential-injecting forwarder; GPU access comes from the host render nodes.</p>
       <div class="diagram">
         <svg viewBox="0 0 980 400" role="img" aria-label="Diagram: host Xorg feeds Xephyr; Xephyr feeds a bubblewrap sandbox containing XFCE, Chrome, a private D-Bus and a local proxy forwarder; the forwarder reaches the srt proxy and internet; /dev/dri and shared host paths are bound into the sandbox.">
           <defs>
@@ -215,11 +215,15 @@
         </div>
         <div class="card">
           <h3>5. Internet that works</h3>
-          <p>The generated config puts <code>*</code> in <code>allowedDomains</code> (a small local srt patch) so hostnames are reachable. The proxy still refuses loopback, link-local, multicast, cloud metadata, the host's own addresses, and the private ranges in <code>deniedResolvedAddresses</code>. IP literals need explicit entries.</p>
+          <p>The default is proxied: the sandbox has its own network namespace, and the generated config puts <code>*</code> in <code>allowedDomains</code> (a small local srt patch) so hostnames are reachable. The proxy still refuses loopback, link-local, multicast, cloud metadata, the host's own addresses, and the private ranges in <code>deniedResolvedAddresses</code>. Its resolver prefers IPv4, because this host's IPv6 is unreachable. <code>--direct-network</code> drops the namespace and the proxy and shares the host network.</p>
         </div>
         <div class="card">
           <h3>6. Chrome without the prompt</h3>
-          <p>srt's proxy at <code>localhost:3128</code> requires Basic auth. <code>lib/proxy-auth-forwarder.py</code> listens on <code>127.0.0.1:3129</code> inside the sandbox and injects the header; Chrome is pointed at it and its proxy env is cleared.</p>
+          <p>srt's proxy at <code>localhost:3128</code> requires Basic auth. <code>lib/proxy-auth-forwarder.py</code> listens on <code>127.0.0.1:3129</code> inside the sandbox and injects the header; The session exports <code>HTTP_PROXY</code> and <code>HTTPS_PROXY</code> pointing at it, so curl, gh and other tools work without credentials. Loopback targets are connected directly inside the sandbox, and an upstream dial is retried when the proxy answers 502.</p>
+        </div>
+        <div class="card">
+          <h3>7. Clipboard, audio and gh</h3>
+          <p>A host-side bridge keeps CLIPBOARD and PRIMARY text in step between <code>:0</code> and the nested display. The sandbox reaches the host PipeWire server for sound. <code>gh</code> runs through a shim that resolves the proxy host, so the seeded login works.</p>
         </div>
       </div>
     </div>
@@ -228,14 +232,14 @@
   <section id="policy">
     <div class="wrap">
       <h2><span class="num">04</span> The sandbox policy</h2>
-      <p>The session home and tmp are writable, and the dev caches are shared with the containers. Everything else the session needs is read-only. The launcher and its runtime are explicitly protected so the sandbox cannot rewrite the code that starts it.</p>
+      <p>The session home and tmp are writable, and the shared dev caches are mounted in. Everything else the session needs is read-only. The launcher and its runtime are explicitly protected so the sandbox cannot rewrite the code that starts it.</p>
       <table>
         <thead><tr><th>Rule</th><th>What it covers</th></tr></thead>
         <tbody>
           <tr><td>denyRead</td><td>Host <code>~</code> except the shared <code>~/.claude</code>; host <code>$XDG_RUNTIME_DIR</code>; <code>/run/dbus</code>; <code>/tmp</code> (the nested X socket is bound back).</td></tr>
           <tr><td>allowWrite</td><td>Session <code>/config</code>, <code>tmp</code>, <code>run</code>; <code>/data/projects</code>; <code>/data/workspace</code>; <code>/data/sandboxes/dev1–dev4</code>; the shared <code>/data/cache/*</code> toolchains; host <code>~/.claude</code>.</td></tr>
           <tr><td>denyWrite</td><td><code>/data/workspace/srt</code> and <code>/data/cache/srt-runtime</code> — the launcher and its runtime cannot be modified from inside.</td></tr>
-          <tr><td>network</td><td>Open hostnames through the proxy; private/loopback/metadata resolved addresses denied; dev box ports <code>127.0.0.1:3001–3004</code> explicitly allowed.</td></tr>
+          <tr><td>network</td><td>Proxied by default: open hostnames through the proxy; private/loopback/metadata resolved addresses denied; dev box ports <code>127.0.0.1:3001–3004</code> explicitly allowed. <code>--direct-network</code> shares the host network instead, with no filtering.</td></tr>
         </tbody>
       </table>
       <p class="note"><code>allowAllUnixSockets</code> is required because X11 and D-Bus are Unix sockets, and Linux srt cannot allowlist them by path. The host paths that could carry host authority are hidden with <code>denyRead</code> instead. Treat the desktop as a dev environment, not as a boundary from trusted host services.</p>
@@ -245,8 +249,8 @@
   <section id="webgpu">
     <div class="wrap">
       <h2><span class="num">05</span> GPU, Vulkan, and WebGPU</h2>
-      <p>bubblewrap builds a fresh <code>/dev</code>, which hides the host GPU. The runtime patch adds <code>--dev-bind /dev/dri /dev/dri</code> and <code>--dev-bind /dev/kfd /dev/kfd</code> after <code>--dev</code>. Device access rides on the host's per-user ACL on the render nodes, so no supplementary group mapping is needed.</p>
-      <p>Chrome is launched directly with <code>--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --use-vulkan=native --ignore-gpu-blocklist --disable-vulkan-surface</code>. The last flag is essential: Xephyr has GLX but no DRI3, so Mesa refuses Vulkan presentation and Skia/SharedImage fails, leaving a blank window. Offscreen Vulkan fixes compositing while WebGPU keeps the hardware device.</p>
+      <p>bubblewrap builds a fresh <code>/dev</code>, which hides the host GPU. The runtime patch adds <code>--dev-bind /dev/dri /dev/dri</code>, <code>--dev-bind /dev/kfd /dev/kfd</code> and the NVIDIA device nodes after <code>--dev</code>. The RTX 3060 is visible to <code>nvidia-smi</code> in the sandbox; Vulkan uses it when the NVIDIA ICD is selected explicitly. Device access rides on the host's per-user ACL on the render nodes, so no supplementary group mapping is needed.</p>
+      <p>Chrome is launched through the <code>gpu-chrome</code> wrapper with <code>--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --use-vulkan=native --ignore-gpu-blocklist</code>, plus <code>--no-sandbox --disable-vulkan-surface</code> when the session's <code>SANDBOX_RUNTIME=1</code> is set. The last flag is essential: Xephyr has GLX but no DRI3, so Mesa refuses Vulkan presentation and Skia/SharedImage fails, leaving a blank window. Offscreen Vulkan fixes compositing while WebGPU keeps the hardware device.</p>
       <div class="figrow">
         <figure>
           <img src="assets/webgpu.png" alt="Chrome inside the nested desktop rendering the WebGPU Hello Triangle sample: a red triangle on a black canvas.">
@@ -277,7 +281,7 @@ bin/srt-desktop shell
 bin/srt-desktop run -- xterm -e 'ls /config'
 bin/srt-desktop screenshot /tmp/desktop.png
 bin/srt-desktop stop</pre>
-      <p>Options: <code>--instance NAME</code>, <code>--display N</code>, <code>--size 1920x1080</code>, <code>--allow-domains a.example,b.example</code>, <code>--restricted-network</code>, <code>--dev-home dev1…dev4</code>, <code>--no-dev-share</code>.</p>
+      <p>Options: <code>--instance NAME</code>, <code>--display N</code>, <code>--size 1920x1080</code>, <code>--allow-domains a.example,b.example</code>, <code>--direct-network</code>, <code>--proxied-network</code> (the default), <code>--restricted-network</code>, <code>--dev-home dev1…dev4</code>, <code>--no-dev-share</code>.</p>
       <p>A desktop shortcut is installed as <code>~/Desktop/srt-desktop.desktop</code> and in the application menu; it runs <code>bin/srt-desktop start</code>. The same file lives at <code>desktop/srt-desktop.desktop</code> in the repository.</p>
     </div>
   </section>
@@ -287,7 +291,8 @@ bin/srt-desktop stop</pre>
       <h2><span class="num">07</span> Trade-offs and limitations</h2>
       <ul>
         <li><strong>Local additions to srt.</strong> <code>allowedDomains</code> accepting <code>*</code>, the GPU binds, and <code>--disable-vulkan-surface</code> are local changes. <code>lib/apply-srt-patches.mjs</code> reapplies the runtime patches at every start.</li>
-        <li><strong>Programs that ignore <code>HTTP_PROXY</code></strong> still cannot reach the network; that is a known srt limitation.</li>
+        <li><strong>Programs that ignore <code>HTTP_PROXY</code></strong> cannot reach the network in proxied mode, a known srt limitation. <code>--direct-network</code> lets them reach it, with no filtering.</li>
+        <li><strong>Direct mode gives up isolation.</strong> The sandbox then shares the host network namespace, so LAN addresses such as <code>wlp4s0</code> and host loopback services are reachable. It is used for WebRTC-style witnesses that need a non-loopback address.</li>
         <li><strong>Local network by name</strong> is blocked by <code>deniedResolvedAddresses</code>. Use an explicit IP-literal entry when an intranet host must be reachable.</li>
         <li><strong>Docker's socket is reachable</strong>, matching the dev machines, because Unix sockets cannot be path-allowlisted on Linux. The desktop is a trusted dev environment.</li>
         <li><strong><code>/config</code> is a host symlink</strong> owned by the running instance; only one instance can own it at a time. It is removed on stop.</li>
