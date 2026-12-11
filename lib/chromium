@@ -1,2 +1,24 @@
 #!/bin/sh
+suffix=""
+if [ -n "$SRT_INSTANCE" ]; then
+    suffix="-$SRT_INSTANCE"
+fi
+n=$#
+i=0
+prev=""
+while [ $i -lt $n ]; do
+    a=$1
+    shift
+    i=$((i + 1))
+    case "$a" in
+        --user-data-dir=/config/*) a="$a$suffix" ;;
+    esac
+    if [ "$prev" = "--user-data-dir" ]; then
+        case "$a" in
+            /config/*) a="$a$suffix" ;;
+        esac
+    fi
+    prev=$a
+    set -- "$@" "$a"
+done
 exec /usr/bin/chromium "$@"
