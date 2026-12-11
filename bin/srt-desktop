@@ -5,7 +5,7 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 source "$ROOT/lib/dev-env.sh"
 
 INSTANCE=${SRT_DESKTOP_INSTANCE:-main}
-SIZE=${SRT_DESKTOP_SIZE:-1440x900}
+SIZE=${SRT_DESKTOP_SIZE:-}
 ALLOW_DOMAINS=${SRT_DESKTOP_ALLOW_DOMAINS:-}
 DEV_SHARE=${SRT_DESKTOP_DEV_SHARE:-1}
 DEV_HOME=${SRT_DESKTOP_DEV_HOME:-}
@@ -270,10 +270,40 @@ write_xauthority() {
   fi
 }
 
+host_work_area() {
+  DISPLAY="$HOST_DISPLAY" XAUTHORITY="$HOST_XAUTHORITY" xprop -root _NET_WORKAREA 2>/dev/null     | sed -n 's/.*= \([0-9]*\), \([0-9]*\), \([0-9]*\), \([0-9]*\).*/\3 \4/p'
+}
+
+default_size() {
+  local w h
+  read -r w h <<< "$(host_work_area)"
+  if [ -z "$w" ] || [ -z "$h" ]; then
+    echo 1440x900
+    return
+  fi
+  echo "${w}x$((h - 40))"
+}
+
+place_desktop_window() {
+  local wid n
+  case "$INSTANCE" in
+    desk[1-4]) n=$(( ${INSTANCE#desk} - 1 )) ;;
+    *) return 0 ;;
+  esac
+  for _ in $(seq 1 50); do
+    wid=$(DISPLAY="$HOST_DISPLAY" XAUTHORITY="$HOST_XAUTHORITY" wmctrl -l 2>/dev/null | awk -v t="srt desktop: $INSTANCE" 'index($0, t) {print $1; exit}')
+    [ -n "$wid" ] && break
+    sleep 0.2
+  done
+  [ -n "$wid" ] || return 0
+  DISPLAY="$HOST_DISPLAY" XAUTHORITY="$HOST_XAUTHORITY" wmctrl -i -r "$wid" -t "$n" >/dev/null 2>&1 || true
+  DISPLAY="$HOST_DISPLAY" XAUTHORITY="$HOST_XAUTHORITY" wmctrl -i -r "$wid" -b add,maximized_vert,maximized_horz >/dev/null 2>&1 || true
+}
+
 start_xephyr() {
   local disp="$1" pid
   setsid env DISPLAY="$HOST_DISPLAY" XAUTHORITY="$INST/xauth" \
-    Xephyr ":$disp" -auth "$INST/xauth" -screen "$SIZE" -noreset -no-host-grab \
+    Xephyr ":$disp" -auth "$INST/xauth" -screen "$SIZE" -resizeable -noreset -no-host-grab \
     -name "srt-desktop-$INSTANCE" -title "srt desktop: $INSTANCE" \
     >"$INST/log/xephyr.log" 2>&1 < /dev/null &
   pid=$!
@@ -370,6 +400,7 @@ cmd_start() {
   is_running && die "instance '$INSTANCE' is already running on :$(sed -n 's/^STATE_DISPLAY=//p' "$STATE")"
   discard_stale
   prepare
+  [ -n "$SIZE" ] || SIZE=$(default_size)
   setup_aliases
   seed_home
   install_app_entry
@@ -384,6 +415,7 @@ cmd_start() {
   local xpid spid
   xpid=$(start_xephyr "$disp")
   XEPHYR_STARTED="$xpid"
+  place_desktop_window &
   XAUTHORITY="$INST/xauth" DISPLAY=":$disp" xhost +si:localuser:dev >/dev/null 2>&1 || true
   trap 'if [ -n "${XEPHYR_STARTED:-}" ]; then kill -TERM -- "-$XEPHYR_STARTED" 2>/dev/null || true; fi' EXIT
   if [ -n "$NAT_INDEX" ]; then

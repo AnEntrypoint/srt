@@ -76,6 +76,13 @@ wordcraft) lives in `/data/workspace/ac`, which every desktop and the host can r
 
 Re-run the installer after updating the suite.
 
+## Workspaces and size
+
+`deskN` opens on host workspace N (desk1 on workspace 1, desk4 on workspace 4) and is
+maximized. Its size defaults to the host work area (the screen minus the panel), so the
+maximized window fills the screen. `--size` overrides it. Xephyr runs with `-resizeable`,
+without which the window manager refuses to maximize it. Placement uses `wmctrl`.
+
 ## Desktop shortcut
 
 `desktop/srt-desktop.desktop` starts the session. Install it on the host
