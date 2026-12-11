@@ -39,7 +39,8 @@
   ],
   "read": [
     "/data/cache/platform-tools",
-    "/data/projects/devsetup/sandbox/chromium-gpu.conf"
+    "/data/projects/devsetup/sandbox/chromium-gpu.conf",
+    "/home/dev/.gmnew"
   ],
   "domains": [
     "127.0.0.1:3001",
