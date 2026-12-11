@@ -1,0 +1,11 @@
+#!/bin/sh
+for candidate in /data/cache/ms-playwright/chromium-1248/chrome-linux64/chrome /snap/chromium/current/usr/lib/chromium-browser/chrome /usr/lib/chromium/chromium /usr/lib/chromium-browser/chromium-browser; do
+    if [ -x "$candidate" ]; then
+        if [ "$(/data/cache/bin/gpu-run --choice chromium)" = igpu ]; then
+            exec /data/cache/bin/gpu-run "$candidate" --use-angle=gl --enable-gpu-rasterization --enable-zero-copy "$@"
+        fi
+        exec /data/cache/bin/gpu-run "$candidate" $(cat /data/cache/bin/browser-hwaccel-flags) "$@"
+    fi
+done
+echo "chromium REFUSED: no open-source Chromium binary found; Google Chrome is not allowed" >&2
+exit 3
