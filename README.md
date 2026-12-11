@@ -116,8 +116,6 @@ inherit the sandbox.
   `/data/cache/{bin,node,npm-global,usrlocal,venvs,pyuser,go,cargo,rustup,uv,
   pip,pipx,huggingface,ms-playwright,torch*,claude-auth,claude-state,gm,...}`,
   and the host `~/.claude`.
-- Protected: `/data/workspace/srt` and `/data/cache/srt-runtime` are
-  `denyWrite`, so the sandbox cannot rewrite the launcher or its runtime.
 - `network.allowAllUnixSockets` is on because X11, D-Bus and PipeWire are unix
   sockets and Linux `srt` cannot allowlist them by path. Docker's socket is
   therefore reachable; treat the sandbox as a dev environment, not as a boundary

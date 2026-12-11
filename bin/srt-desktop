@@ -242,7 +242,7 @@ install_app_entry() {
 
 write_settings() {
   local disp="$1" deny_write
-  deny_write=$(printf '%s\n' "$ROOT" /data/cache/srt-runtime)
+  deny_write=""
   SRT_INSTANCE="$INST" \
   SRT_HOST_HOME="$HOME" \
   SRT_HOST_RUNTIME_DIR="$HOST_RUNTIME_DIR" \

@@ -238,7 +238,6 @@
         <tbody>
           <tr><td>denyRead</td><td>Host <code>~</code> except the shared <code>~/.claude</code>; host <code>$XDG_RUNTIME_DIR</code>; <code>/run/dbus</code>; <code>/tmp</code> (the nested X socket is bound back).</td></tr>
           <tr><td>allowWrite</td><td>Session <code>/config</code>, <code>tmp</code>, <code>run</code>; <code>/data/projects</code>; <code>/data/workspace</code>; <code>/data/sandboxes/dev1–dev4</code>; the shared <code>/data/cache/*</code> toolchains; host <code>~/.claude</code>.</td></tr>
-          <tr><td>denyWrite</td><td><code>/data/workspace/srt</code> and <code>/data/cache/srt-runtime</code> — the launcher and its runtime cannot be modified from inside.</td></tr>
           <tr><td>network</td><td>Proxied by default: open hostnames through the proxy; private/loopback/metadata resolved addresses denied; dev box ports <code>127.0.0.1:3001–3004</code> explicitly allowed. <code>--direct-network</code> shares the host network instead, with no filtering.</td></tr>
         </tbody>
       </table>
