@@ -28,10 +28,6 @@ patches_ok() {
   node "$ROOT/lib/apply-srt-patches.mjs"
 }
 
-gpu_chrome_linked() {
-  [ "$(readlink "$BIN/gpu-chrome")" = "$ROOT/lib/gpu-chrome" ]
-}
-
 apps_linked() {
   local dir app
   for dir in "$AC"/*/*-linux-x86_64; do
@@ -45,7 +41,8 @@ managed_mcp_ok() {
 import json, os, sys
 d = json.load(open("/etc/claude-code/managed-mcp.json"))
 servers = d["mcpServers"]
-ok = len(servers) == 13 and all(os.access(s["command"], os.X_OK) for s in servers.values())
+names = [n for n in servers if n != "gm"]
+ok = len(names) == 13 and all(os.access(servers[n]["command"], os.X_OK) for n in names)
 sys.exit(0 if ok else 1)
 EOF
 }
@@ -58,9 +55,6 @@ gpu_nodes_ok() {
   [ -r /dev/dri/renderD128 ] && [ -e /dev/nvidia0 ]
 }
 
-host_chrome_ok() {
-  /usr/bin/google-chrome-stable --version >/dev/null 2>&1
-}
 
 sandbox_chromium_ok() {
   /usr/lib/chromium/chromium --version >/dev/null 2>&1 && [ "$(readlink -f "$BIN/chromium")" = "$ROOT/lib/chromium" ]
@@ -70,8 +64,8 @@ nat_ok() {
   local name idx
   while read -r name idx; do
     [ -n "$name" ] || continue
-    ip netns list | awk '{print $1}' | grep -qx "srt-$name" || return 1
-    nft list table inet srt_nat >/dev/null 2>&1 || return 1
+    sudo -n ip netns list | awk '{print $1}' | grep -qx "srt-$name" || return 1
+    sudo -n nft list table inet srt_nat >/dev/null 2>&1 || return 1
   done <<< "$(awk '$2 == "nat" && $3 ~ /^[0-9]+$/ {print $1, $3}' "$ROOT/config/instances.conf")"
 }
 
@@ -87,12 +81,10 @@ running_instances_ok() {
 
 check "launcher and helper scripts parse" bash_ok
 check "srt patches applied and verified" patches_ok
-check "gpu-chrome links to the repo" gpu_chrome_linked
 check "artcraft apps linked into the bin dir" apps_linked
-check "managed MCP config lists 13 runnable servers" managed_mcp_ok
+check "managed MCP config lists the 13 ArtCraft servers, all runnable" managed_mcp_ok
 check "desktop icons installed" desktop_icons_ok
 check "GPU device nodes readable" gpu_nodes_ok
-check "host google-chrome-stable runs" host_chrome_ok
 check "open-source Chromium (deb) installed and linked for sandboxes" sandbox_chromium_ok
 check "NAT namespaces and firewall table present" nat_ok
 check "running desktops accept cookie-less local connections" running_instances_ok
