@@ -108,9 +108,11 @@ install -m 0755 desktop/srt-desktop.desktop ~/.local/share/applications/srt-desk
 The session is one `srt` process, so XFCE, its D-Bus daemon, and every app
 inherit the sandbox.
 
-- Reads denied: host home (except the shared `.claude`), the host
-  `$XDG_RUNTIME_DIR`, `/run/dbus`, and `/tmp` (only the nested X socket is
-  bound back). The host PipeWire and Pulse sockets are re-allowed for audio.
+- Reads denied: host home (except the shared `.claude`) and `/tmp` (only the
+  nested X socket is bound back). The host PipeWire and Pulse sockets are
+  re-allowed for audio. The host runtime directory and `/run/dbus` are readable:
+  removing them left the desktop working, and removing `/tmp` breaks the session
+  manager (ICE sockets), so `/tmp` stays denied.
 - Writes allowed: the session home and `tmp`/`run`, plus the shared caches:
   `/data/projects`, `/data/workspace`, `/data/sandboxes/dev*` (creds only now),
   `/data/cache/{bin,node,npm-global,usrlocal,venvs,pyuser,go,cargo,rustup,uv,

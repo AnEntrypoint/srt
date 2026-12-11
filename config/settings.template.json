@@ -7,8 +7,6 @@
   "filesystem": {
     "denyRead": [
       "__HOST_HOME__",
-      "__HOST_RUNTIME_DIR__",
-      "/run/dbus",
       "/tmp"
     ],
     "allowRead": [
