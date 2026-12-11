@@ -92,7 +92,7 @@ install -m 0755 desktop/srt-desktop.desktop ~/.local/share/applications/srt-desk
   `SRT_DESKTOP_STATE_DIR`): `home`, `tmp`, `run`, `xauth`, generated
   `settings.json`, `log`, and `state.env`.
 - `config/instances.conf` sets each instance's default network mode.
-- `config/instances.conf` lines: `<instance> direct|proxied|nat [index]`.
+- `config/instances.conf` lines: `<instance> direct|proxied|nat [index]`. Defaults: `desk1` direct (bevy and the wlp4s0 work), `desk2`, `desk3` and `desk4` nat, `nat1` nat. Nothing needs to be passed on start.
 - Logs in `log/`: `session.log` (XFCE), `xephyr.log`, and `clipboard.log` (the bridge).
 - On first start the instance home is copied from
   `/data/sandboxes/shared-home`, then given the standard XDG folders and the
