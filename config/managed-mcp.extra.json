@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "gm": {
+      "command": "/config/.gmnew/current/gm",
+      "args": ["serve"]
+    },
+    "hyperagent": {
+      "command": "/data/workspace/hyperagent/scripts/hyperagent-mcp.sh",
+      "args": [],
+      "env": {
+        "MCP_TIMEOUT": "60000",
+        "MCP_TOOL_TIMEOUT": "14400000"
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+managed_dir=/etc/claude-code
+managed_file="$managed_dir/managed-mcp.json"
+incoming=$(cat)
+merged=$(printf '%s' "$incoming" | python3 -c '
+import json, sys, os
+managed_file, extra_file = sys.argv[1], sys.argv[2]
+def servers_of(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path) as handle:
+        return json.load(handle).get("mcpServers", {})
+incoming_text = sys.stdin.read().strip()
+incoming_servers = json.loads(incoming_text).get("mcpServers", {}) if incoming_text else {}
+servers = servers_of(managed_file)
+servers.update(servers_of(extra_file))
+servers.update(incoming_servers)
+print(json.dumps({"mcpServers": servers}, indent=2))
+' "$managed_file" "$root/config/managed-mcp.extra.json")
+if [ "${MANAGED_MCP_DRY_RUN:-}" = 1 ]; then
+    printf '%s\n' "$merged"
+    exit 0
+fi
+sudo -n mkdir -p "$managed_dir"
+printf '%s\n' "$merged" | sudo -n tee "$managed_file" >/dev/null
+sudo -n chmod 644 "$managed_file"
+echo "managed MCP merged into $managed_file: $(printf '%s' "$merged" | python3 -c 'import json,sys;print(", ".join(json.load(sys.stdin)["mcpServers"]))')"

@@ -34,8 +34,6 @@ for app in "${apps[@]}"; do
   "$CLAUDE" mcp remove --scope user "$app" >/dev/null 2>&1 || true
 done
 
-MANAGED_DIR=/etc/claude-code
-MANAGED_FILE="$MANAGED_DIR/managed-mcp.json"
 servers=$(for app in "${apps[@]}"; do printf '%s\n' "$app"; done | python3 -c '
 import json, sys
 bin_dir = sys.argv[1]
@@ -43,9 +41,6 @@ apps = [line.strip() for line in sys.stdin if line.strip()]
 servers = {a: {"command": f"{bin_dir}/{a}-cli", "args": ["mcp"]} for a in apps}
 print(json.dumps({"mcpServers": servers}, indent=2))
 ' "$BIN")
-sudo -n mkdir -p "$MANAGED_DIR"
-printf '%s\n' "$servers" | sudo -n tee "$MANAGED_FILE" >/dev/null
-sudo -n chmod 644 "$MANAGED_FILE"
-echo "managed MCP written to $MANAGED_FILE"
+printf '%s\n' "$servers" | "$(dirname "$0")/managed-mcp-sync"
 
 printf 'installed %d artcraft apps: %s\n' "${#apps[@]}" "${apps[*]}"
