@@ -175,7 +175,11 @@ seed_home() {
   local mimeapps="$HOMEDIR/.config/mimeapps.list"
   mkdir -p "$HOMEDIR/.config"
   if [ -f "$mimeapps" ]; then
-    sed -i 's/=firefox\.desktop/=google-chrome.desktop/g' "$mimeapps"
+    sed -i -e 's/=firefox\.desktop/=chromium.desktop/g' -e 's/=google-chrome\.desktop/=chromium.desktop/g' "$mimeapps"
+  fi
+  local helpers="$HOMEDIR/.config/xfce4/helpers.rc"
+  if [ -f "$helpers" ]; then
+    sed -i 's/^WebBrowser=.*/WebBrowser=chromium/' "$helpers"
   fi
   [ -n "$DEV_HOME" ] && return 0
   local template=/data/sandboxes/shared-home d xfconf bg
@@ -226,6 +230,9 @@ seed_home() {
 install_app_entry() {
   local dir="$HOMEDIR/.local/share/applications" entry
   mkdir -p "$dir"
+  printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=Chromium\nGenericName=Web Browser\nExec=%s %%U\nIcon=chromium\nTerminal=false\nCategories=Network;WebBrowser;\n' \
+    "$ROOT/lib/chromium-inside.sh" > "$dir/chromium.desktop"
+  chmod +x "$dir/chromium.desktop"
   for entry in google-chrome.desktop com.google.Chrome.desktop; do
     printf '[Desktop Entry]\nVersion=1.0\nType=Application\nName=Google Chrome\nGenericName=Web Browser\nExec=%s %%U\nIcon=google-chrome\nTerminal=false\nCategories=Network;WebBrowser;\n' \
       "$ROOT/lib/chrome-inside.sh" > "$dir/$entry"
