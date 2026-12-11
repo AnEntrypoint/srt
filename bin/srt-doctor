@@ -62,6 +62,10 @@ host_chrome_ok() {
   /usr/bin/google-chrome-stable --version >/dev/null 2>&1
 }
 
+sandbox_chromium_ok() {
+  /usr/lib/chromium/chromium --version >/dev/null 2>&1 && [ "$(readlink -f "$BIN/chromium")" = "$ROOT/lib/chromium" ]
+}
+
 nat_ok() {
   local name idx
   while read -r name idx; do
@@ -89,6 +93,7 @@ check "managed MCP config lists 13 runnable servers" managed_mcp_ok
 check "desktop icons installed" desktop_icons_ok
 check "GPU device nodes readable" gpu_nodes_ok
 check "host google-chrome-stable runs" host_chrome_ok
+check "open-source Chromium (deb) installed and linked for sandboxes" sandbox_chromium_ok
 check "NAT namespaces and firewall table present" nat_ok
 check "running desktops accept cookie-less local connections" running_instances_ok
 

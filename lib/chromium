@@ -1,5 +1,5 @@
 #!/bin/sh
-for candidate in /data/cache/ms-playwright/chromium-1248/chrome-linux64/chrome /snap/chromium/current/usr/lib/chromium-browser/chrome /usr/lib/chromium/chromium /usr/lib/chromium-browser/chromium-browser; do
+for candidate in /usr/lib/chromium/chromium /data/cache/ms-playwright/chromium-1248/chrome-linux64/chrome /snap/chromium/current/usr/lib/chromium-browser/chrome; do
     if [ -x "$candidate" ]; then
         if [ "$(/data/cache/bin/gpu-run --choice chromium)" = igpu ]; then
             exec /data/cache/bin/gpu-run "$candidate" --use-angle=gl --enable-gpu-rasterization --enable-zero-copy "$@"
