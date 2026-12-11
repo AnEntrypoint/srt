@@ -15,4 +15,5 @@ sandbox_local_proxy() {
   fi
   local url="http://127.0.0.1:$port"
   export HTTP_PROXY="$url" HTTPS_PROXY="$url" http_proxy="$url" https_proxy="$url"
+  export ALL_PROXY="$url" all_proxy="$url"
 }
