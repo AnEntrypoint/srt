@@ -11,10 +11,20 @@ for app in $APPS; do
   tag=$(gh release view -R "$OWNER/$app" --json tagName --jq .tagName)
   version=${tag#v}
   target="$AC/$app/$app-$version-linux-x86_64"
-  if [ -d "$target" ]; then
+  linked=$(readlink -f "${ARTCRAFT_BIN:-/data/cache/bin}/$app-cli" 2>/dev/null || true)
+  if [ "$linked" = "$target/bin/$app-cli" ]; then
     echo "$app $version current"
     continue
   fi
+  if [ -x "$target/bin/$app-cli" ]; then
+    echo "$app $version already downloaded and runnable; switching to it"
+    for old in "$AC/$app"/"$app"-*-linux-x86_64; do
+      [ "$old" = "$target" ] || echo "$old" >> "$work/retired"
+    done
+    updated=$((updated + 1))
+    continue
+  fi
+  rm -rf "$target"
   asset="$app-$version-linux-x86_64.tar.gz"
   rm -rf "$work/$app" && mkdir -p "$work/$app"
   echo "$app: downloading $asset (installed: $(ls -d "$AC/$app"/"$app"-*-linux-x86_64 2>/dev/null | sed "s#.*/$app-##;s#-linux-x86_64##" | tr "\n" " "))"
