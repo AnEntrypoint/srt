@@ -6,7 +6,6 @@ AC=${ARTCRAFT_ROOT:-/data/workspace/ac}
 BIN=${ARTCRAFT_BIN:-/data/cache/bin}
 SHARED_HOME=${SRT_DESKTOP_HOME:-/data/cache/srt-desktop/home}
 DESKTOP_INSTANCE=${ARTCRAFT_SANDBOX_INSTANCE:-desk1}
-CLAUDE=${CLAUDE_BIN:-$(command -v claude)}
 
 mkdir -p "$BIN" "$SHARED_HOME/Desktop" "$SHARED_HOME/.local/share/applications"
 
@@ -30,10 +29,6 @@ for dir in "$AC"/*/*-linux-x86_64; do
   done
 done
 
-for app in "${apps[@]}"; do
-  "$CLAUDE" mcp remove --scope user "$app" >/dev/null 2>&1 || true
-done
-
 servers=$(for app in "${apps[@]}"; do printf '%s\n' "$app"; done | python3 -c '
 import json, sys
 bin_dir = sys.argv[1]
@@ -42,6 +37,6 @@ AUTOMATION_ROOTS = ["--automation-read-root", "/data/workspace", "--automation-w
 servers = {a: {"command": f"{bin_dir}/{a}-cli", "args": ["mcp"] + (AUTOMATION_ROOTS if a in ("figcraft", "wordcraft") else [])} for a in apps}
 print(json.dumps({"mcpServers": servers}, indent=2))
 ' "$BIN")
-printf '%s\n' "$servers" | "$(dirname "$0")/managed-mcp-sync"
+printf '%s\n' "$servers" | "$(dirname "$0")/user-mcp-sync"
 
 printf 'installed %d artcraft apps: %s\n' "${#apps[@]}" "${apps[*]}"

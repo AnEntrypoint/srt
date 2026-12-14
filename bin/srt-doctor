@@ -36,14 +36,15 @@ apps_linked() {
   done
 }
 
-managed_mcp_ok() {
-  python3 - <<'EOF'
+user_mcp_ok() {
+  [ ! -e /etc/claude-code/managed-mcp.json ] || return 1
+  python3 - "$HOME/.claude.json" "${SRT_DESKTOP_HOME:-/data/cache/srt-desktop/home}/.claude.json" <<'EOF'
 import json, os, sys
-d = json.load(open("/etc/claude-code/managed-mcp.json"))
-servers = d["mcpServers"]
-names = [n for n in servers if n != "gm"]
-ok = len(names) == 13 and all(os.access(servers[n]["command"], os.X_OK) for n in names)
-sys.exit(0 if ok else 1)
+for path in sys.argv[1:]:
+    servers = json.load(open(path)).get("mcpServers", {})
+    crafts = [n for n in servers if n.endswith("craft")]
+    if len(crafts) != 13 or not all(os.access(servers[n]["command"], os.X_OK) for n in crafts):
+        sys.exit(1)
 EOF
 }
 
@@ -82,7 +83,7 @@ running_instances_ok() {
 check "launcher and helper scripts parse" bash_ok
 check "srt patches applied and verified" patches_ok
 check "artcraft apps linked into the bin dir" apps_linked
-check "managed MCP config lists the 13 ArtCraft servers, all runnable" managed_mcp_ok
+check "user MCP configs list the 13 ArtCraft servers, all runnable, with no exclusive managed-mcp.json" user_mcp_ok
 check "desktop icons installed" desktop_icons_ok
 check "GPU device nodes readable" gpu_nodes_ok
 check "open-source Chromium (deb) installed and linked for sandboxes" sandbox_chromium_ok

@@ -42,7 +42,7 @@ PATH and cache environment the dev containers used to have.
 
 - No comments in code; make behavior self-explanatory.
 - Several desktops run at once (desk1..desk4): one shared home, per-instance state. Stopping one must not remove `/config` while another is live.
-- ArtCraft MCP servers are system-wide through `/etc/claude-code/managed-mcp.json`, written by `bin/artcraft-install`; do not register them per user.
+- ArtCraft, gm and hyperagent MCP servers are registered per user (host home and shared desktop home) by `bin/user-mcp-sync`. Do not use `/etc/claude-code/managed-mcp.json`: Claude Code gives it exclusive control of MCP servers and silently drops every claude.ai connector (Google Drive, Gmail), measured 2026-12-14.
 - The only desktop shortcut installed is `srt-desktop` (`desktop/srt-desktop.desktop`).
   The other Desktop entries come from the seeded home.
 - Change the template or `lib/make-settings.mjs` for sandbox policy, never a

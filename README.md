@@ -70,9 +70,11 @@ wordcraft) lives in `/data/workspace/ac`, which every desktop and the host can r
 - writes the desktop entries (`ai.storyteller.<app>.desktop`) with absolute `Exec=` and
   `Icon=` paths to the host's `~/Desktop` and app menu, and to the shared desktop
   home's `Desktop` and app menu, so every srt desktop shows them;
-- writes `/etc/claude-code/managed-mcp.json`, a system-wide MCP config. Claude Code reads it
-  for every user and agent on the machine, including the sandboxed desktops, and it
-  registers each app's headless `<app>-cli mcp` server. Per-user registrations are removed.
+- registers each app's headless `<app>-cli mcp` server, with `gm` and `hyperagent` from
+  `config/mcp.extra.json`, in the Claude Code user config of the host home and the shared
+  desktop home (`bin/user-mcp-sync`), so every agent on the machine, sandboxed or not, gets
+  them. It removes `/etc/claude-code/managed-mcp.json`: Claude Code gives that file exclusive
+  control of MCP servers, which also drops every claude.ai connector (Google Drive, Gmail).
 
 Re-run the installer after updating the suite.
 
