@@ -29,14 +29,12 @@ for dir in "$AC"/*/*-linux-x86_64; do
   done
 done
 
-servers=$(for app in "${apps[@]}"; do printf '%s\n' "$app"; done | python3 -c '
-import json, sys
-bin_dir = sys.argv[1]
-apps = [line.strip() for line in sys.stdin if line.strip()]
-AUTOMATION_ROOTS = ["--automation-read-root", "/data/workspace", "--automation-write-root", "/data/workspace"]
-servers = {a: {"command": f"{bin_dir}/{a}-cli", "args": ["mcp"] + (AUTOMATION_ROOTS if a in ("figcraft", "wordcraft") else [])} for a in apps}
-print(json.dumps({"mcpServers": servers}, indent=2))
-' "$BIN")
-printf '%s\n' "$servers" | "$(dirname "$0")/user-mcp-sync"
-
+for app in "${apps[@]}"; do
+  extra=()
+  case "$app" in
+    figcraft|wordcraft) extra=(--automation-read-root /data/workspace --automation-write-root /data/workspace) ;;
+  esac
+  "$CLAUDE" mcp remove --scope user "$app" >/dev/null 2>&1 || true
+  "$CLAUDE" mcp add --scope user "$app" -- "$BIN/$app-cli" mcp "${extra[@]}" >/dev/null
+done
 printf 'installed %d artcraft apps: %s\n' "${#apps[@]}" "${apps[*]}"
