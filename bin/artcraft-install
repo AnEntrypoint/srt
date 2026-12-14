@@ -38,7 +38,8 @@ servers=$(for app in "${apps[@]}"; do printf '%s\n' "$app"; done | python3 -c '
 import json, sys
 bin_dir = sys.argv[1]
 apps = [line.strip() for line in sys.stdin if line.strip()]
-servers = {a: {"command": f"{bin_dir}/{a}-cli", "args": ["mcp"]} for a in apps}
+AUTOMATION_ROOTS = ["--automation-read-root", "/data/workspace", "--automation-write-root", "/data/workspace"]
+servers = {a: {"command": f"{bin_dir}/{a}-cli", "args": ["mcp"] + (AUTOMATION_ROOTS if a in ("figcraft", "wordcraft") else [])} for a in apps}
 print(json.dumps({"mcpServers": servers}, indent=2))
 ' "$BIN")
 printf '%s\n' "$servers" | "$(dirname "$0")/managed-mcp-sync"
